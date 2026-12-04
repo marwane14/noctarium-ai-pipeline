@@ -1,0 +1,25 @@
+## 4. `.gitignore` et `docker-compose.yml`
+
+**`.gitignore`**
+```gitignore
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Base de données & secrets
+*.db
+*.sqlite3
+.env
+
+# Assets générés / lourds
+*.glb
+*.gltf
+*.png
+*.jpg
+!docs/architecture.png
+
+# OS / IDE
+.DS_Store
+.vscode/
