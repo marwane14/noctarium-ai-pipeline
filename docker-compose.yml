@@ -1,0 +1,11 @@
+services:
+  mission-control:
+    build: ./mission-control
+    container_name: noctarium-mission-control
+    restart: unless-stopped
+    ports:
+      - "8085:8000"
+    volumes:
+      - ./mission-control/data:/app/data
+    environment:
+      - N8N_WEBHOOK_URL=${N8N_WEBHOOK_URL}
