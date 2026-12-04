@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="fr" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Noctarium — Mission Control</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.5.0/model-viewer.min.js"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen p-6 font-sans">
+  <div class="max-w-7xl mx-auto space-y-6">
+
+    <!-- Bandeau supérieur -->
+    <header class="flex flex-wrap items-center justify-between gap-4 bg-slate-900 border border-slate-800 p-4 rounded-xl">
+      <div>
+        <h1 class="text-xl font-bold text-indigo-400">Noctarium — Mission Control</h1>
+        <p id="last-summary" class="text-sm text-slate-400 mt-1">En attente de la première tâche...</p>
+      </div>
+      <div class="flex items-center gap-3">
+        <span id="ws-status" class="text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-400">Connexion...</span>
+        <button onclick="togglePause()" id="pause-btn" class="px-4 py-2 rounded-lg text-sm font-semibold bg-amber-600 hover:bg-amber-500 transition">
+          Pause / Kill Switch
+        </button>
+      </div>
+    </header>
+
+    <!-- Map du Pipeline -->
+    <section class="bg-slate-900 border border-slate-800 p-5 rounded-xl">
+      <div class="flex justify-between items-center mb-4">
+        <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-400">Pipeline en direct</h2>
+        <span id="active-task-title" class="text-sm font-medium text-indigo-300">Aucune tâche active</span>
+      </div>
+      <div id="pipeline-map" class="grid grid-cols-2 md:grid-cols-6 gap-3"></div>
+    </section>
+
+    <!-- Plan d'action + Visionneuse 3D -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <section class="bg-slate-900 border border-slate-800 p-5 rounded-xl">
+        <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-400 mb-3">Plan d'action de l'agent</h2>
+        <pre id="agent-plan" class="text-xs text-slate-300 bg-slate-950 p-4 rounded-lg whitespace-pre-wrap min-h-[180px] border border-slate-800">Aucun plan reçu.</pre>
+      </section>
+
+      <section class="bg-slate-900 border border-slate-800 p-5 rounded-xl flex flex-col">
+        <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-400 mb-3">Aperçu 3D (.glb)</h2>
+        <div id="viewer-container" class="flex-1 bg-slate-950 rounded-lg border border-slate-800 flex items-center justify-center min-h-[180px] text-xs text-slate-500">
+          Aucun asset 3D généré pour cette tâche.
+        </div>
+      </section>
+    </div>
+
+    <!-- Backlog & Ajout de tâche -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <section class="bg-slate-900 border border-slate-800 p-5 rounded-xl">
+        <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-400 mb-3">Nouvelle tâche</h2>
+        <form onsubmit="addTask(event)" class="space-y-3">
+          <input id="task-title" required placeholder="Titre (ex: Chandelier rouillé)" class="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-sm" />
+          <textarea id="task-prompt" required rows="3" placeholder="Description précise pour l'agent..." class="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-sm"></textarea>
+          <button type="submit" class="w-full bg-indigo-600 hover:bg-indigo-500 py-2 rounded-lg text-sm font-semibold transition">Ajouter à la file</button>
+        </form>
+      </section>
+
+      <section class="lg:col-span-2 bg-slate-900 border border-slate-800 p-5 rounded-xl">
+        <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-400 mb-3">File d'attente & Historique</h2>
+        <div id="task-list" class="space-y-2 max-h-64 overflow-y-auto"></div>
+      </section>
+    </div>
+
+  </div>
+
+  <script>
+    const STEP_LABELS = {
+      plan: "1. Planification",
+      image_2d: "2. Image 2D",
+      comfyui_3d: "3. ComfyUI 3D",
+      godot_code: "4. Godot GDScript",
+      headless_test: "5. Test Headless",
+      review: "6. Prêt Review"
+    };
+
+    let state = { paused: false, pipeline_steps: [], tasks: [] };
+
+    const proto = location.protocol === "https:" ? "wss" : "ws";
+    const ws = new WebSocket(`${proto}://${location.host}/ws`);
+    ws.onopen = () => {
+      const el = document.getElementById("ws-status");
+      el.textContent = "Connecté (Temps réel)";
+      el.className = "text-xs px-2.5 py-1 rounded-full bg-emerald-950 text-emerald-400 border border-emerald-800";
+    };
+    ws.onmessage = (e) => { state = JSON.parse(e.data); render(); };
+
+    async function togglePause() { await fetch("/api/system/pause", { method: "POST" }); }
+
+    async function addTask(e) {
+      e.preventDefault();
+      const title = document.getElementById("task-title").value;
+      const prompt = document.getElementById("task-prompt").value;
+      await fetch("/api/tasks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title, prompt })
+      });
+      e.target.reset();
+    }
+
+    function formatTime(sec) {
+      const m = Math.floor(sec / 60);
+      const s = Math.floor(sec % 60);
+      return `${m}m ${s.toString().padStart(2, "0")}s`;
+    }
+
+    function render() {
+      const btn = document.getElementById("pause-btn");
+      btn.textContent = state.paused ? "Reprendre (En pause)" : "Pause / Kill Switch";
+      btn.className = state.paused
+        ? "px-4 py-2 rounded-lg text-sm font-semibold bg-rose-600 hover:bg-rose-500 transition"
+        : "px-4 py-2 rounded-lg text-sm font-semibold bg-amber-600 hover:bg-amber-500 transition";
+
+      const active = state.tasks.find(t => t.status === "running") || state.tasks[0];
+      const latestFinished = state.tasks.find(t => t.summary);
+      if (latestFinished) {
+        document.getElementById("last-summary").textContent = `Dernière MAJ : ${latestFinished.summary}`;
+      }
+
+      document.getElementById("active-task-title").textContent = active
+        ? `#${active.id} — ${active.title} (${active.branch || "sans branche"})`
+        : "Aucune tâche active";
+
+      document.getElementById("agent-plan").textContent = active?.plan || "En attente du plan de l'agent...";
+
+      // Map des étapes
+      const mapEl = document.getElementById("pipeline-map");
+      mapEl.innerHTML = state.pipeline_steps.map(step => {
+        const info = active?.steps?.[step];
+        let style = "bg-slate-950 border-slate-800 text-slate-500";
+        let timer = "--:--";
+        if (info?.status === "running") {
+          style = "bg-indigo-950/60 border-indigo-500 text-indigo-300 animate-pulse";
+          timer = formatTime(Date.now() / 1000 - info.start);
+        } else if (info?.status === "done") {
+          style = "bg-emerald-950/50 border-emerald-600 text-emerald-300";
+          timer = formatTime(info.duration);
+        }
+        return `
+          <div class="p-3 rounded-lg border ${style} flex flex-col justify-between">
+            <span class="text-xs font-semibold">${STEP_LABELS[step] || step}</span>
+            <span class="text-lg font-mono mt-2">${timer}</span>
+          </div>`;
+      }).join("");
+
+      // Visionneuse 3D
+      const viewer = document.getElementById("viewer-container");
+      if (active?.glb_url && !viewer.innerHTML.includes(active.glb_url)) {
+        viewer.innerHTML = `<model-viewer src="${active.glb_url}" auto-rotate camera-controls class="w-full h-48"></model-viewer>`;
+      }
+
+      // Liste des tâches
+      const listEl = document.getElementById("task-list");
+      listEl.innerHTML = state.tasks.map(t => `
+        <div class="flex items-center justify-between bg-slate-950 border border-slate-800 px-3 py-2 rounded-lg text-sm">
+          <div>
+            <span class="font-semibold text-slate-200">#${t.id} ${t.title}</span>
+            <p class="text-xs text-slate-500 truncate max-w-md">${t.summary || t.prompt}</p>
+          </div>
+          <span class="text-xs px-2 py-0.5 rounded bg-slate-800 text-slate-300">${t.status}</span>
+        </div>`).join("");
+    }
+
+    // Rafraîchit les chronos en direct chaque seconde
+    setInterval(render, 1000);
+  </script>
+</body>
+</html>
