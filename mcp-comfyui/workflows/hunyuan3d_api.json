@@ -1,0 +1,121 @@
+{
+  "1": {
+    "class_type": "ImageOnlyCheckpointLoader",
+    "inputs": {
+      "ckpt_name": "hunyuan_3d_v2.1.safetensors"
+    }
+  },
+  "2": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "input.png"
+    }
+  },
+  "3": {
+    "class_type": "ModelSamplingAuraFlow",
+    "inputs": {
+      "model": ["1", 0],
+      "shift": 1.0,
+      "sampling": "flow"
+    }
+  },
+  "4": {
+    "class_type": "EmptyLatentHunyuan3Dv2",
+    "inputs": {
+      "resolution": 4096,
+      "batch_size": 1
+    }
+  },
+  "6": {
+    "class_type": "Hunyuan3Dv2Conditioning",
+    "inputs": {
+      "clip_vision_output": ["13", 0]
+    }
+  },
+  "7": {
+    "class_type": "KSampler",
+    "inputs": {
+      "model": ["3", 0],
+      "seed": 42,
+      "steps": 40,
+      "cfg": 5.0,
+      "sampler_name": "euler",
+      "scheduler": "normal",
+      "positive": ["6", 0],
+      "negative": ["6", 1],
+      "latent_image": ["4", 0],
+      "denoise": 1.0
+    }
+  },
+  "8": {
+    "class_type": "VAEDecodeHunyuan3D",
+    "inputs": {
+      "samples": ["7", 0],
+      "vae": ["1", 2],
+      "num_chunks": 8000,
+      "octree_resolution": 256
+    }
+  },
+  "9": {
+    "class_type": "VoxelToMesh",
+    "inputs": {
+      "voxel": ["8", 0],
+      "algorithm": "surface net",
+      "threshold": 0.8
+    }
+  },
+  "10": {
+    "class_type": "SaveGLB",
+    "inputs": {
+      "mesh": ["9", 0],
+      "filename_prefix": "3d/hunyuan3d_shape"
+    }
+  },
+  "13": {
+    "class_type": "CLIPVisionEncode",
+    "inputs": {
+      "clip_vision": ["1", 1],
+      "image": ["2", 0],
+      "crop": "center"
+    }
+  },
+  "21": {
+    "class_type": "Hunyuan3DPaintLoaderROCm",
+    "inputs": {
+      "views": 6,
+      "view_resolution": "512",
+      "texture_size": "2048"
+    }
+  },
+  "22": {
+    "class_type": "Hunyuan3DPaintROCm",
+    "inputs": {
+      "paint": ["21", 0],
+      "mesh": ["9", 0],
+      "image": ["2", 0],
+      "mask": ["25", 0],
+      "attention": "auto",
+      "keep_loaded": false
+    }
+  },
+  "23": {
+    "class_type": "SaveGLB",
+    "inputs": {
+      "mesh": ["22", 0],
+      "filename_prefix": "3d/hunyuan3d_painted"
+    }
+  },
+  "24": {
+    "class_type": "LoadBackgroundRemovalModel",
+    "inputs": {
+      "bg_removal_name": "birefnet.safetensors"
+    }
+  },
+  "25": {
+    "class_type": "RemoveBackground",
+    "inputs": {
+      "bg_removal_model": ["24", 0],
+      "image": ["2", 0]
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "noctarium-comfyui": {
+      "command": "/home/marwane/Documents/noctarium-ai-pipeline/mcp-comfyui/.venv/bin/python",
+      "args": [
+        "/home/marwane/Documents/noctarium-ai-pipeline/mcp-comfyui/server.py"
+      ],
+      "env": {
+        "COMFYUI_URL": "http://127.0.0.1:8188",
+        "MISSION_CONTROL_URL": "http://192.168.10.11:8085"
+      }
+    }
+  }
+}
