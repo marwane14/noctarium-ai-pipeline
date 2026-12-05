@@ -40,3 +40,18 @@ flowchart LR
     classDef homeLab stroke:#818cf8,fill:#eef2ff
     classDef pcGpu stroke:#2dd4bf,fill:#f0fdfa
     classDef component stroke:#a78bfa,fill:#f5f3ff
+```
+
+---
+
+## Démarrage rapide — Mission Control
+
+```bash
+git clone https://github.com/marwane14/noctarium-ai-pipeline.git
+cd noctarium-ai-pipeline
+cp .env.example .env  # optionnel (webhook n8n)
+docker compose up -d --build
+```
+
+Le tableau de bord est ensuite accessible sur `http://<ip-homelab>:8085`.
+

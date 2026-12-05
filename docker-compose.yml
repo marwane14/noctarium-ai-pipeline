@@ -8,4 +8,4 @@ services:
     volumes:
       - ./mission-control/data:/app/data
     environment:
-      - N8N_WEBHOOK_URL=${N8N_WEBHOOK_URL}
+      - N8N_WEBHOOK_URL=${N8N_WEBHOOK_URL:-}

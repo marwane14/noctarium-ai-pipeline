@@ -6,14 +6,18 @@ from pathlib import Path
 from typing import List, Optional
 
 import httpx
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, File, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 app = FastAPI(title="Noctarium Mission Control")
 
 DB_PATH = Path("data/mission_control.db")
 DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+ASSETS_DIR = Path("data/assets")
+ASSETS_DIR.mkdir(parents=True, exist_ok=True)
+app.mount("/assets", StaticFiles(directory=ASSETS_DIR), name="assets")
 N8N_WEBHOOK_URL = os.getenv("N8N_WEBHOOK_URL", "")
 
 PIPELINE_STEPS = [
@@ -140,6 +144,11 @@ async def websocket_endpoint(ws: WebSocket):
 
 
 # --- Routes API ---
+@app.get("/api/health")
+async def health():
+    return {"status": "ok", "paused": system_paused}
+
+
 @app.post("/api/system/pause")
 async def toggle_pause():
     global system_paused
@@ -173,17 +182,22 @@ async def get_next_task():
         conn.execute(
             "UPDATE tasks SET status = 'running' WHERE id = ?", (row["id"],)
         )
+    task = dict(row)
+    task["status"] = "running"
+    task["steps"] = json.loads(task.pop("steps_json") or "{}")
     await notify_clients()
-    return {"task": dict(row)}
+    return {"task": task}
 
 
 @app.post("/api/tasks/{task_id}/plan")
 async def set_plan(task_id: int, data: PlanUpdate):
     with get_db() as conn:
-        conn.execute(
+        cur = conn.execute(
             "UPDATE tasks SET plan = ?, branch = ? WHERE id = ?",
             (data.plan, data.branch, task_id),
         )
+        if cur.rowcount == 0:
+            raise HTTPException(404, "Task not found")
     await notify_clients()
     return {"ok": True}
 
@@ -192,6 +206,8 @@ async def set_plan(task_id: int, data: PlanUpdate):
 async def update_step(task_id: int, data: StepUpdate):
     if data.step not in PIPELINE_STEPS:
         raise HTTPException(400, f"Invalid step: {data.step}")
+    if data.action not in ("start", "end"):
+        raise HTTPException(400, f"Invalid action: {data.action}")
     with get_db() as conn:
         row = conn.execute(
             "SELECT steps_json FROM tasks WHERE id = ?", (task_id,)
@@ -217,16 +233,34 @@ async def update_step(task_id: int, data: StepUpdate):
     return {"ok": True, "steps": steps}
 
 
+@app.post("/api/tasks/{task_id}/asset")
+async def upload_asset(task_id: int, file: UploadFile = File(...)):
+    if not file.filename or not file.filename.lower().endswith(".glb"):
+        raise HTTPException(400, "Only .glb files are supported")
+    with get_db() as conn:
+        row = conn.execute("SELECT id FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "Task not found")
+        dest = ASSETS_DIR / f"task_{task_id}.glb"
+        dest.write_bytes(await file.read())
+        glb_url = f"/assets/task_{task_id}.glb"
+        conn.execute("UPDATE tasks SET glb_url = ? WHERE id = ?", (glb_url, task_id))
+    await notify_clients()
+    return {"ok": True, "glb_url": glb_url}
+
+
 @app.post("/api/tasks/{task_id}/finish")
 async def finish_task(task_id: int, data: FinishUpdate):
     with get_db() as conn:
-        conn.execute(
+        cur = conn.execute(
             """UPDATE tasks
                SET status = ?, summary = ?, branch = COALESCE(NULLIF(?, ''), branch),
                    glb_url = ?, finished_at = ?
                WHERE id = ?""",
             (data.status, data.summary, data.branch, data.glb_url, time.time(), task_id),
         )
+        if cur.rowcount == 0:
+            raise HTTPException(404, "Task not found")
     await notify_clients()
 
     if N8N_WEBHOOK_URL:

@@ -78,15 +78,35 @@
     };
 
     let state = { paused: false, pipeline_steps: [], tasks: [] };
+    let currentGlbUrl = "";
+    let ws;
 
-    const proto = location.protocol === "https:" ? "wss" : "ws";
-    const ws = new WebSocket(`${proto}://${location.host}/ws`);
-    ws.onopen = () => {
-      const el = document.getElementById("ws-status");
-      el.textContent = "Connecté (Temps réel)";
-      el.className = "text-xs px-2.5 py-1 rounded-full bg-emerald-950 text-emerald-400 border border-emerald-800";
-    };
-    ws.onmessage = (e) => { state = JSON.parse(e.data); render(); };
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function connectWS() {
+      const proto = location.protocol === "https:" ? "wss" : "ws";
+      ws = new WebSocket(`${proto}://${location.host}/ws`);
+      ws.onopen = () => {
+        const el = document.getElementById("ws-status");
+        el.textContent = "Connecté (Temps réel)";
+        el.className = "text-xs px-2.5 py-1 rounded-full bg-emerald-950 text-emerald-400 border border-emerald-800";
+      };
+      ws.onmessage = (e) => { state = JSON.parse(e.data); render(); };
+      ws.onclose = () => {
+        const el = document.getElementById("ws-status");
+        el.textContent = "Déconnecté — reconnexion...";
+        el.className = "text-xs px-2.5 py-1 rounded-full bg-amber-950 text-amber-400 border border-amber-800";
+        setTimeout(connectWS, 2000);
+      };
+    }
+    connectWS();
 
     async function togglePause() { await fetch("/api/system/pause", { method: "POST" }); }
 
@@ -149,8 +169,14 @@
 
       // Visionneuse 3D
       const viewer = document.getElementById("viewer-container");
-      if (active?.glb_url && !viewer.innerHTML.includes(active.glb_url)) {
-        viewer.innerHTML = `<model-viewer src="${active.glb_url}" auto-rotate camera-controls class="w-full h-48"></model-viewer>`;
+      const glbUrl = active?.glb_url || "";
+      if (glbUrl !== currentGlbUrl) {
+        currentGlbUrl = glbUrl;
+        if (glbUrl) {
+          viewer.innerHTML = `<model-viewer src="${encodeURI(glbUrl)}" auto-rotate camera-controls class="w-full h-48"></model-viewer>`;
+        } else {
+          viewer.innerHTML = "Aucun asset 3D généré pour cette tâche.";
+        }
       }
 
       // Liste des tâches
@@ -158,10 +184,10 @@
       listEl.innerHTML = state.tasks.map(t => `
         <div class="flex items-center justify-between bg-slate-950 border border-slate-800 px-3 py-2 rounded-lg text-sm">
           <div>
-            <span class="font-semibold text-slate-200">#${t.id} ${t.title}</span>
-            <p class="text-xs text-slate-500 truncate max-w-md">${t.summary || t.prompt}</p>
+            <span class="font-semibold text-slate-200">#${t.id} ${escapeHtml(t.title)}</span>
+            <p class="text-xs text-slate-500 truncate max-w-md">${escapeHtml(t.summary || t.prompt)}</p>
           </div>
-          <span class="text-xs px-2 py-0.5 rounded bg-slate-800 text-slate-300">${t.status}</span>
+          <span class="text-xs px-2 py-0.5 rounded bg-slate-800 text-slate-300">${escapeHtml(t.status)}</span>
         </div>`).join("");
     }
 
