@@ -3,7 +3,7 @@ import os
 import sqlite3
 import time
 from pathlib import Path
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 import httpx
 from fastapi import FastAPI, File, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
@@ -29,7 +29,21 @@ PIPELINE_STEPS = [
     "review",
 ]
 
+TASK_TYPE_SKIPPED: Dict[str, List[str]] = {
+    "asset_3d_scene": [],
+    "asset_3d_only": ["godot_code", "headless_test"],
+    "godot_plugin": ["image_2d", "comfyui_3d"],
+    "illustration_2d": ["comfyui_3d", "godot_code", "headless_test"],
+}
+
 system_paused = False
+agent_state: Dict[str, Any] = {
+    "last_seen": 0.0,
+    "worker_name": "PC GPU (ROCm)",
+    "status": "offline",
+    "gpu": "",
+    "comfyui": "unknown",
+}
 
 
 def get_db():
@@ -44,17 +58,43 @@ def init_db():
             CREATE TABLE IF NOT EXISTS tasks (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 title TEXT NOT NULL,
+                task_type TEXT DEFAULT 'asset_3d_scene',
                 prompt TEXT NOT NULL,
+                raw_prompt TEXT DEFAULT '',
+                meta_json TEXT DEFAULT '{}',
                 status TEXT DEFAULT 'pending',
                 plan TEXT DEFAULT '',
                 summary TEXT DEFAULT '',
                 branch TEXT DEFAULT '',
+                image_url TEXT DEFAULT '',
                 glb_url TEXT DEFAULT '',
+                glb_size_bytes INTEGER DEFAULT 0,
+                headless_status TEXT DEFAULT '',
+                headless_log TEXT DEFAULT '',
+                review_feedback TEXT DEFAULT '',
+                revision INTEGER DEFAULT 1,
                 steps_json TEXT DEFAULT '{}',
                 created_at REAL NOT NULL,
                 finished_at REAL
             )
         """)
+        existing_cols = {
+            r["name"] for r in conn.execute("PRAGMA table_info(tasks)").fetchall()
+        }
+        migrations = {
+            "task_type": "TEXT DEFAULT 'asset_3d_scene'",
+            "raw_prompt": "TEXT DEFAULT ''",
+            "meta_json": "TEXT DEFAULT '{}'",
+            "image_url": "TEXT DEFAULT ''",
+            "glb_size_bytes": "INTEGER DEFAULT 0",
+            "headless_status": "TEXT DEFAULT ''",
+            "headless_log": "TEXT DEFAULT ''",
+            "review_feedback": "TEXT DEFAULT ''",
+            "revision": "INTEGER DEFAULT 1",
+        }
+        for col, col_def in migrations.items():
+            if col not in existing_cols:
+                conn.execute(f"ALTER TABLE tasks ADD COLUMN {col} {col_def}")
 
 
 init_db()
@@ -83,18 +123,25 @@ class ConnectionManager:
 manager = ConnectionManager()
 
 
+def serialize_task(row: sqlite3.Row) -> dict:
+    t = dict(row)
+    t["steps"] = json.loads(t.pop("steps_json") or "{}")
+    t["meta"] = json.loads(t.pop("meta_json") or "{}")
+    return t
+
+
 def get_full_state():
     with get_db() as conn:
         rows = conn.execute("SELECT * FROM tasks ORDER BY id DESC").fetchall()
-    tasks = []
-    for r in rows:
-        t = dict(r)
-        t["steps"] = json.loads(t.pop("steps_json") or "{}")
-        tasks.append(t)
+    now = time.time()
+    last_seen = agent_state["last_seen"]
+    online = last_seen > 0 and (now - last_seen) < 30
     return {
         "paused": system_paused,
+        "server_time": now,
         "pipeline_steps": PIPELINE_STEPS,
-        "tasks": tasks,
+        "agent": {**agent_state, "online": online},
+        "tasks": [serialize_task(r) for r in rows],
     }
 
 
@@ -103,9 +150,19 @@ async def notify_clients():
 
 
 # --- Modèles Pydantic ---
+class AgentHeartbeat(BaseModel):
+    worker_name: str = "PC GPU (ROCm)"
+    status: str = "idle"
+    gpu: str = ""
+    comfyui: str = "unknown"
+
+
 class TaskCreate(BaseModel):
     title: str
     prompt: str
+    task_type: str = "asset_3d_scene"
+    raw_prompt: Optional[str] = ""
+    meta: Optional[Dict[str, Any]] = None
 
 
 class PlanUpdate(BaseModel):
@@ -115,14 +172,23 @@ class PlanUpdate(BaseModel):
 
 class StepUpdate(BaseModel):
     step: str
-    action: str  # "start" ou "end"
+    action: str  # "start", "end", "error" ou "skip"
+    note: Optional[str] = ""
 
 
 class FinishUpdate(BaseModel):
     summary: str
     branch: Optional[str] = ""
     glb_url: Optional[str] = ""
+    image_url: Optional[str] = ""
     status: str = "review"  # "review" ou "error"
+    headless_status: Optional[str] = ""
+    headless_log: Optional[str] = ""
+
+
+class ReviewDecision(BaseModel):
+    decision: str  # "approved" ou "changes_requested"
+    feedback: Optional[str] = ""
 
 
 # --- Routes Frontend & WebSocket ---
@@ -146,7 +212,26 @@ async def websocket_endpoint(ws: WebSocket):
 # --- Routes API ---
 @app.get("/api/health")
 async def health():
-    return {"status": "ok", "paused": system_paused}
+    now = time.time()
+    last_seen = agent_state["last_seen"]
+    return {
+        "status": "ok",
+        "paused": system_paused,
+        "agent_online": last_seen > 0 and (now - last_seen) < 30,
+    }
+
+
+@app.post("/api/agent/heartbeat")
+async def agent_heartbeat(data: AgentHeartbeat):
+    agent_state.update({
+        "last_seen": time.time(),
+        "worker_name": data.worker_name,
+        "status": data.status,
+        "gpu": data.gpu,
+        "comfyui": data.comfyui,
+    })
+    await notify_clients()
+    return {"ok": True, "paused": system_paused}
 
 
 @app.post("/api/system/pause")
@@ -159,10 +244,24 @@ async def toggle_pause():
 
 @app.post("/api/tasks")
 async def create_task(task: TaskCreate):
+    task_type = task.task_type if task.task_type in TASK_TYPE_SKIPPED else "asset_3d_scene"
+    initial_steps = {
+        step: {"status": "skipped", "duration": 0}
+        for step in TASK_TYPE_SKIPPED[task_type]
+    }
     with get_db() as conn:
         cur = conn.execute(
-            "INSERT INTO tasks (title, prompt, created_at) VALUES (?, ?, ?)",
-            (task.title, task.prompt, time.time()),
+            """INSERT INTO tasks (title, task_type, prompt, raw_prompt, meta_json, steps_json, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (
+                task.title,
+                task_type,
+                task.prompt,
+                task.raw_prompt or task.prompt,
+                json.dumps(task.meta or {}),
+                json.dumps(initial_steps),
+                time.time(),
+            ),
         )
         task_id = cur.lastrowid
     await notify_clients()
@@ -171,20 +270,25 @@ async def create_task(task: TaskCreate):
 
 @app.get("/api/tasks/next")
 async def get_next_task():
+    agent_state["last_seen"] = time.time()
     if system_paused:
+        agent_state["status"] = "idle"
+        await notify_clients()
         return {"task": None, "reason": "System is paused"}
     with get_db() as conn:
         row = conn.execute(
             "SELECT * FROM tasks WHERE status = 'pending' ORDER BY id ASC LIMIT 1"
         ).fetchone()
         if not row:
+            agent_state["status"] = "idle"
+            await notify_clients()
             return {"task": None}
         conn.execute(
             "UPDATE tasks SET status = 'running' WHERE id = ?", (row["id"],)
         )
-    task = dict(row)
+    agent_state["status"] = "busy"
+    task = serialize_task(row)
     task["status"] = "running"
-    task["steps"] = json.loads(task.pop("steps_json") or "{}")
     await notify_clients()
     return {"task": task}
 
@@ -206,7 +310,7 @@ async def set_plan(task_id: int, data: PlanUpdate):
 async def update_step(task_id: int, data: StepUpdate):
     if data.step not in PIPELINE_STEPS:
         raise HTTPException(400, f"Invalid step: {data.step}")
-    if data.action not in ("start", "end"):
+    if data.action not in ("start", "end", "error", "skip"):
         raise HTTPException(400, f"Invalid action: {data.action}")
     with get_db() as conn:
         row = conn.execute(
@@ -216,15 +320,25 @@ async def update_step(task_id: int, data: StepUpdate):
             raise HTTPException(404, "Task not found")
         steps = json.loads(row["steps_json"] or "{}")
         now = time.time()
+        start = steps.get(data.step, {}).get("start", now)
         if data.action == "start":
-            steps[data.step] = {"status": "running", "start": now, "duration": 0}
+            steps[data.step] = {"status": "running", "start": now, "duration": 0, "note": data.note or ""}
         elif data.action == "end":
-            start = steps.get(data.step, {}).get("start", now)
             steps[data.step] = {
                 "status": "done",
                 "start": start,
                 "duration": round(now - start, 1),
+                "note": data.note or "",
             }
+        elif data.action == "error":
+            steps[data.step] = {
+                "status": "error",
+                "start": start,
+                "duration": round(now - start, 1),
+                "note": data.note or "",
+            }
+        elif data.action == "skip":
+            steps[data.step] = {"status": "skipped", "duration": 0, "note": data.note or ""}
         conn.execute(
             "UPDATE tasks SET steps_json = ? WHERE id = ?",
             (json.dumps(steps), task_id),
@@ -233,34 +347,79 @@ async def update_step(task_id: int, data: StepUpdate):
     return {"ok": True, "steps": steps}
 
 
+@app.post("/api/tasks/{task_id}/image")
+async def upload_image(task_id: int, file: UploadFile = File(...)):
+    ext = Path(file.filename or "").suffix.lower()
+    if ext not in (".png", ".jpg", ".jpeg", ".webp"):
+        raise HTTPException(400, "Only .png, .jpg, .jpeg, .webp files are supported")
+    with get_db() as conn:
+        row = conn.execute("SELECT revision FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "Task not found")
+        rev = row["revision"] or 1
+        dest = ASSETS_DIR / f"task_{task_id}_r{rev}{ext}"
+        dest.write_bytes(await file.read())
+        image_url = f"/assets/task_{task_id}_r{rev}{ext}"
+        conn.execute("UPDATE tasks SET image_url = ? WHERE id = ?", (image_url, task_id))
+    await notify_clients()
+    return {"ok": True, "image_url": image_url}
+
+
 @app.post("/api/tasks/{task_id}/asset")
 async def upload_asset(task_id: int, file: UploadFile = File(...)):
     if not file.filename or not file.filename.lower().endswith(".glb"):
         raise HTTPException(400, "Only .glb files are supported")
+    content = await file.read()
     with get_db() as conn:
-        row = conn.execute("SELECT id FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        row = conn.execute("SELECT revision FROM tasks WHERE id = ?", (task_id,)).fetchone()
         if not row:
             raise HTTPException(404, "Task not found")
-        dest = ASSETS_DIR / f"task_{task_id}.glb"
-        dest.write_bytes(await file.read())
-        glb_url = f"/assets/task_{task_id}.glb"
-        conn.execute("UPDATE tasks SET glb_url = ? WHERE id = ?", (glb_url, task_id))
+        rev = row["revision"] or 1
+        dest = ASSETS_DIR / f"task_{task_id}_r{rev}.glb"
+        dest.write_bytes(content)
+        glb_url = f"/assets/task_{task_id}_r{rev}.glb"
+        conn.execute(
+            "UPDATE tasks SET glb_url = ?, glb_size_bytes = ? WHERE id = ?",
+            (glb_url, len(content), task_id),
+        )
     await notify_clients()
-    return {"ok": True, "glb_url": glb_url}
+    return {"ok": True, "glb_url": glb_url, "size_bytes": len(content)}
 
 
 @app.post("/api/tasks/{task_id}/finish")
 async def finish_task(task_id: int, data: FinishUpdate):
     with get_db() as conn:
-        cur = conn.execute(
-            """UPDATE tasks
-               SET status = ?, summary = ?, branch = COALESCE(NULLIF(?, ''), branch),
-                   glb_url = ?, finished_at = ?
-               WHERE id = ?""",
-            (data.status, data.summary, data.branch, data.glb_url, time.time(), task_id),
-        )
-        if cur.rowcount == 0:
+        row = conn.execute("SELECT steps_json FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        if not row:
             raise HTTPException(404, "Task not found")
+        steps = json.loads(row["steps_json"] or "{}")
+        if data.status == "review":
+            steps["review"] = {"status": "running", "start": time.time(), "duration": 0, "note": "En attente de validation"}
+        conn.execute(
+            """UPDATE tasks
+               SET status = ?, summary = ?,
+                   branch = COALESCE(NULLIF(?, ''), branch),
+                   glb_url = COALESCE(NULLIF(?, ''), glb_url),
+                   image_url = COALESCE(NULLIF(?, ''), image_url),
+                   headless_status = COALESCE(NULLIF(?, ''), headless_status),
+                   headless_log = COALESCE(NULLIF(?, ''), headless_log),
+                   steps_json = ?,
+                   finished_at = ?
+               WHERE id = ?""",
+            (
+                data.status,
+                data.summary,
+                data.branch,
+                data.glb_url,
+                data.image_url,
+                data.headless_status,
+                data.headless_log,
+                json.dumps(steps),
+                time.time(),
+                task_id,
+            ),
+        )
+    agent_state["status"] = "idle"
     await notify_clients()
 
     if N8N_WEBHOOK_URL:
@@ -270,4 +429,62 @@ async def finish_task(task_id: int, data: FinishUpdate):
         except Exception:
             pass
 
+    return {"ok": True}
+
+
+@app.post("/api/tasks/{task_id}/review")
+async def review_task(task_id: int, data: ReviewDecision):
+    if data.decision not in ("approved", "changes_requested"):
+        raise HTTPException(400, "Invalid decision")
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT task_type, revision, steps_json FROM tasks WHERE id = ?", (task_id,)
+        ).fetchone()
+        if not row:
+            raise HTTPException(404, "Task not found")
+        steps = json.loads(row["steps_json"] or "{}")
+        now = time.time()
+        if data.decision == "approved":
+            rev_step = steps.get("review", {})
+            start = rev_step.get("start", now)
+            steps["review"] = {
+                "status": "done",
+                "start": start,
+                "duration": round(now - start, 1),
+                "note": "Approuvé",
+            }
+            conn.execute(
+                """UPDATE tasks
+                   SET status = 'approved', review_feedback = ?, steps_json = ?, finished_at = ?
+                   WHERE id = ?""",
+                (data.feedback or "", json.dumps(steps), now, task_id),
+            )
+        else:
+            task_type = row["task_type"] if row["task_type"] in TASK_TYPE_SKIPPED else "asset_3d_scene"
+            reset_steps = {
+                step: {"status": "skipped", "duration": 0}
+                for step in TASK_TYPE_SKIPPED[task_type]
+            }
+            conn.execute(
+                """UPDATE tasks
+                   SET status = 'pending', review_feedback = ?, revision = ?, steps_json = ?, finished_at = NULL
+                   WHERE id = ?""",
+                (data.feedback or "", (row["revision"] or 1) + 1, json.dumps(reset_steps), task_id),
+            )
+    await notify_clients()
+    return {"ok": True}
+
+
+@app.delete("/api/tasks/{task_id}")
+async def delete_task(task_id: int):
+    with get_db() as conn:
+        cur = conn.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
+        if cur.rowcount == 0:
+            raise HTTPException(404, "Task not found")
+    for p in ASSETS_DIR.glob(f"task_{task_id}_*"):
+        try:
+            p.unlink()
+        except OSError:
+            pass
+    await notify_clients()
     return {"ok": True}
