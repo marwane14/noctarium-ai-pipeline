@@ -19,6 +19,7 @@ ASSETS_DIR = Path("data/assets")
 ASSETS_DIR.mkdir(parents=True, exist_ok=True)
 app.mount("/assets", StaticFiles(directory=ASSETS_DIR), name="assets")
 N8N_WEBHOOK_URL = os.getenv("N8N_WEBHOOK_URL", "")
+MISSION_CONTROL_PUBLIC_URL = os.getenv("MISSION_CONTROL_PUBLIC_URL", "http://192.168.10.11:8085").rstrip("/")
 
 PIPELINE_STEPS = [
     "plan",
@@ -242,6 +243,30 @@ async def toggle_pause():
     return {"paused": system_paused}
 
 
+@app.post("/api/system/test-webhook")
+async def test_webhook():
+    if not N8N_WEBHOOK_URL:
+        raise HTTPException(400, "N8N_WEBHOOK_URL is not configured")
+    payload = {
+        "task_id": 0,
+        "title": "Test alerte Noctarium",
+        "task_type": "asset_3d_scene",
+        "status": "review",
+        "summary": "Alerte de test envoyée depuis Mission Control.",
+        "branch": "feat/test-webhook",
+        "headless_status": "PASS",
+        "revision": 1,
+        "dashboard_url": MISSION_CONTROL_PUBLIC_URL,
+    }
+    try:
+        async with httpx.AsyncClient(timeout=8) as client:
+            r = await client.post(N8N_WEBHOOK_URL, json=payload)
+            r.raise_for_status()
+            return {"ok": True, "webhook_url": N8N_WEBHOOK_URL, "status_code": r.status_code}
+    except Exception as exc:
+        raise HTTPException(502, f"Webhook call failed ({N8N_WEBHOOK_URL}): {exc}") from exc
+
+
 @app.post("/api/tasks")
 async def create_task(task: TaskCreate):
     task_type = task.task_type if task.task_type in TASK_TYPE_SKIPPED else "asset_3d_scene"
@@ -389,12 +414,16 @@ async def upload_asset(task_id: int, file: UploadFile = File(...)):
 @app.post("/api/tasks/{task_id}/finish")
 async def finish_task(task_id: int, data: FinishUpdate):
     with get_db() as conn:
-        row = conn.execute("SELECT steps_json FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        row = conn.execute(
+            "SELECT title, task_type, revision, branch, steps_json FROM tasks WHERE id = ?",
+            (task_id,),
+        ).fetchone()
         if not row:
             raise HTTPException(404, "Task not found")
         steps = json.loads(row["steps_json"] or "{}")
         if data.status == "review":
             steps["review"] = {"status": "running", "start": time.time(), "duration": 0, "note": "En attente de validation"}
+        final_branch = data.branch or row["branch"] or ""
         conn.execute(
             """UPDATE tasks
                SET status = ?, summary = ?,
@@ -424,8 +453,17 @@ async def finish_task(task_id: int, data: FinishUpdate):
 
     if N8N_WEBHOOK_URL:
         try:
+            webhook_payload = {
+                "task_id": task_id,
+                "title": row["title"],
+                "task_type": row["task_type"],
+                "revision": row["revision"] or 1,
+                "dashboard_url": MISSION_CONTROL_PUBLIC_URL,
+                **data.model_dump(),
+                "branch": final_branch,
+            }
             async with httpx.AsyncClient(timeout=5) as client:
-                await client.post(N8N_WEBHOOK_URL, json={"task_id": task_id, **data.model_dump()})
+                await client.post(N8N_WEBHOOK_URL, json=webhook_payload)
         except Exception:
             pass
 

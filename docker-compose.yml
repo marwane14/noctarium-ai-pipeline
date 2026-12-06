@@ -8,4 +8,25 @@ services:
     volumes:
       - ./mission-control/data:/app/data
     environment:
-      - N8N_WEBHOOK_URL=${N8N_WEBHOOK_URL:-}
+      - N8N_WEBHOOK_URL=${N8N_WEBHOOK_URL:-http://n8n:5678/webhook/noctarium-task-finished}
+      - MISSION_CONTROL_PUBLIC_URL=${MISSION_CONTROL_PUBLIC_URL:-http://192.168.10.11:8085}
+
+  n8n:
+    image: n8nio/n8n:latest
+    container_name: noctarium-n8n
+    restart: unless-stopped
+    ports:
+      - "5678:5678"
+    volumes:
+      - n8n_data:/home/node/.n8n
+    environment:
+      - GENERIC_TIMEZONE=${TZ:-Europe/Paris}
+      - TZ=${TZ:-Europe/Paris}
+      - N8N_HOST=${N8N_HOST:-192.168.10.11}
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=http
+      - N8N_SECURE_COOKIE=false
+      - WEBHOOK_URL=http://${N8N_HOST:-192.168.10.11}:5678/
+
+volumes:
+  n8n_data:
