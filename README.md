@@ -10,6 +10,8 @@
 
 Pipeline d'orchestration distribué **Human-in-the-Loop** qui automatise la création d'assets 3D (`.glb`), de scènes Godot (`res://sandbox/`) et de plugins réutilisables (`res://addons/`), tout en gardant un contrôle humain strict et sans jamais exposer le projet principal à une dérive architecturale.
 
+![Noctarium Mission Control — Comparateur 2D → 3D & Human-in-the-Loop](docs/mission-control.jpg)
+
 ---
 
 ## Architecture distribuée

@@ -16,6 +16,7 @@ mission-control/data/
 *.png
 *.jpg
 !docs/*.png
+!docs/*.jpg
 !docs/*.gif
 
 # OS / IDE
