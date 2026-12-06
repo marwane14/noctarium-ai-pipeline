@@ -15,7 +15,8 @@ mission-control/data/
 *.gltf
 *.png
 *.jpg
-!docs/architecture.png
+!docs/*.png
+!docs/*.gif
 
 # OS / IDE
 .DS_Store
