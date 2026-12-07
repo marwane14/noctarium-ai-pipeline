@@ -28,7 +28,8 @@ WORKFLOW_PATH = Path(
     )
 ).expanduser().resolve()
 MISSION_CONTROL_URL = os.getenv("MISSION_CONTROL_URL", "http://192.168.10.11:8085").rstrip("/")
-MISSION_CONTROL_HEARTBEAT = os.getenv("MISSION_CONTROL_HEARTBEAT", "1").lower() not in ("0", "false", "no")
+MISSION_CONTROL_HEARTBEAT = os.getenv("MISSION_CONTROL_HEARTBEAT", "0").lower() in ("1", "true", "yes")
+MCP_AUTO_TELEMETRY = os.getenv("MCP_AUTO_TELEMETRY", "0").lower() in ("1", "true", "yes")
 MISSION_CONTROL_HEARTBEAT_INTERVAL = max(5, int(os.getenv("MISSION_CONTROL_HEARTBEAT_INTERVAL", "20")))
 
 mcp = MCPServer("noctarium-comfyui")
@@ -308,7 +309,7 @@ async def generate_3d_asset(
     prompt_id = ""
 
     try:
-        if MISSION_CONTROL_URL:
+        if MISSION_CONTROL_URL and (effective_task_id is not None or MCP_AUTO_TELEMETRY):
             if effective_task_id is None:
                 created = await _mc_post_json(
                     "/api/tasks",

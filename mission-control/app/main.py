@@ -32,6 +32,7 @@ PIPELINE_STEPS = [
 TASK_TYPE_SKIPPED: Dict[str, List[str]] = {
     "asset_3d_scene": [],
     "asset_3d_only": ["plan", "godot_code", "headless_test"],
+    "asset_3d_blender": ["plan", "comfyui_3d", "headless_test"],
     "godot_check": ["plan", "image_2d", "comfyui_3d", "godot_code"],
     "godot_plugin": ["image_2d", "comfyui_3d"],
     "illustration_2d": ["comfyui_3d", "godot_code", "headless_test"],
@@ -74,6 +75,7 @@ def init_db():
                 headless_log TEXT DEFAULT '',
                 review_feedback TEXT DEFAULT '',
                 revision INTEGER DEFAULT 1,
+                source_key TEXT DEFAULT '',
                 steps_json TEXT DEFAULT '{}',
                 created_at REAL NOT NULL,
                 finished_at REAL
@@ -92,6 +94,7 @@ def init_db():
             "headless_log": "TEXT DEFAULT ''",
             "review_feedback": "TEXT DEFAULT ''",
             "revision": "INTEGER DEFAULT 1",
+            "source_key": "TEXT DEFAULT ''",
         }
         for col, col_def in migrations.items():
             if col not in existing_cols:
@@ -166,6 +169,7 @@ class TaskCreate(BaseModel):
     status: str = "running"
     branch: Optional[str] = ""
     plan: Optional[str] = ""
+    source_key: Optional[str] = ""
     meta: Optional[Dict[str, Any]] = None
 
 
@@ -276,10 +280,18 @@ async def create_task(task: TaskCreate):
     }
     prompt_val = task.prompt or ""
     raw_prompt_val = task.raw_prompt or prompt_val
+    source_key = (task.source_key or "").strip()
     with get_db() as conn:
+        if source_key:
+            existing = conn.execute(
+                "SELECT id, status FROM tasks WHERE source_key = ? LIMIT 1",
+                (source_key,),
+            ).fetchone()
+            if existing:
+                return {"id": existing["id"], "status": existing["status"], "existing": True}
         cur = conn.execute(
-            """INSERT INTO tasks (title, task_type, prompt, raw_prompt, meta_json, status, plan, branch, steps_json, created_at, finished_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            """INSERT INTO tasks (title, task_type, prompt, raw_prompt, meta_json, status, plan, branch, source_key, steps_json, created_at, finished_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 task.title,
                 task_type,
@@ -289,6 +301,7 @@ async def create_task(task: TaskCreate):
                 status,
                 task.plan or "",
                 task.branch or "",
+                source_key,
                 json.dumps(initial_steps),
                 now,
                 finished_at,
@@ -320,7 +333,7 @@ async def set_plan(task_id: int, data: PlanUpdate):
 async def update_step(task_id: int, data: StepUpdate):
     if data.step not in PIPELINE_STEPS:
         raise HTTPException(400, f"Invalid step: {data.step}")
-    if data.action not in ("start", "end", "error", "skip"):
+    if data.action not in ("start", "progress", "end", "error", "skip"):
         raise HTTPException(400, f"Invalid action: {data.action}")
     now = time.time()
     with get_db() as conn:
@@ -333,6 +346,8 @@ async def update_step(task_id: int, data: StepUpdate):
         start = steps.get(data.step, {}).get("start", now)
         if data.action == "start":
             steps[data.step] = {"status": "running", "start": now, "duration": 0, "note": data.note or ""}
+        elif data.action == "progress":
+            steps[data.step] = {"status": "running", "start": start, "duration": 0, "note": data.note or ""}
         elif data.action == "end":
             dur = round(data.duration, 1) if data.duration is not None else round(now - start, 1)
             steps[data.step] = {

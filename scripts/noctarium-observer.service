@@ -1,0 +1,14 @@
+[Unit]
+Description=Noctarium Passive Observer (ComfyUI + Blender GLB + GPU Heartbeat)
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /home/marwane/Documents/noctarium-ai-pipeline/scripts/noctarium_observer.py
+Restart=always
+RestartSec=5
+Environment=MISSION_CONTROL_URL=http://192.168.10.11:8085
+Environment=COMFYUI_URL=http://127.0.0.1:8188
+
+[Install]
+WantedBy=default.target

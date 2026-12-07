@@ -41,7 +41,7 @@ flowchart LR
 
 ## Flux observé automatiquement
 
-1. **Heartbeat PC GPU & ComfyUI** : le serveur MCP `noctarium-comfyui` envoie un heartbeat continu en arrière-plan (statut GPU ROCm + état ComfyUI).
+1. **Observateur local (`scripts/noctarium_observer.py` + `noctarium-observer.service`)** : daemon passif qui envoie le heartbeat PC GPU/ComfyUI, écoute le WebSocket ComfyUI (`:8188`) en temps réel et surveille les exports `.glb` Blender/Godot dans `~/noctarium/`.
 2. **Génération 2D → 3D (`comfyui_3d`)** : chaque appel à `generate_3d_asset` crée automatiquement une entrée dans Mission Control, uploade l'image 2D source, suit l'exécution **Hunyuan3D 2.1 (Shape + Paint)** et synchronise le `.glb`.
 3. **Garde-fous Headless (`headless_test`)** : `scripts/godot_check.sh` remonte automatiquement le statut `PASS`/`FAIL` et les logs `godot --headless --check-only` (100% non-bloquant si Mission Control est coupé).
 4. **Comparateur & Alertes** : visualisation côte à côte `2D → 3D` (`<model-viewer>`) dans Mission Control et notification Email optionnelle via **n8n**.

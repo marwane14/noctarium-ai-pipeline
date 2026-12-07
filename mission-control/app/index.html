@@ -208,7 +208,8 @@
 
     const TASK_TYPE_LABELS = {
       asset_3d_scene: "3D + Scène",
-      asset_3d_only: "Asset 3D",
+      asset_3d_only: "ComfyUI 3D",
+      asset_3d_blender: "Blender 3D",
       godot_check: "Check Godot",
       godot_plugin: "Plugin addons/",
       illustration_2d: "Image 2D"
@@ -661,11 +662,14 @@
                 </div>
                 <div>
                   <p class="text-sm font-semibold text-indigo-200">Synthèse 3D Hunyuan3D en cours...</p>
-                  <p class="text-xs text-slate-400 mt-0.5">${escapeHtml(comfyStep.note || "Shape + Paint ROCm")}</p>
+                  <p id="gen-3d-note" class="text-xs text-slate-400 mt-0.5">${escapeHtml(comfyStep.note || "Shape + Paint ROCm")}</p>
                   <p class="text-xs font-mono text-indigo-300 mt-1.5" data-live-start="${comfyStep.start}">${formatTime(Date.now() / 1000 - comfyStep.start)}</p>
                 </div>
               </div>
             `;
+          } else {
+            const noteEl = document.getElementById("gen-3d-note");
+            if (noteEl) noteEl.textContent = comfyStep.note || "Shape + Paint ROCm";
           }
         } else {
           currentGlbGeneratingKey = "";
@@ -685,7 +689,7 @@
       if (active) {
         const m = active.meta || {};
         const chips = [
-          { k: "Type", v: TASK_TYPE_LABELS[active.task_type] || active.task_type || "--" },
+          { k: "Source", v: m.source || TASK_TYPE_LABELS[active.task_type] || "--" },
           { k: "Branche", v: active.branch || "--" },
           { k: "Taille GLB", v: active.glb_size_bytes ? formatBytes(active.glb_size_bytes) : "--" },
           { k: "Seed", v: m.seed !== undefined ? String(m.seed) : "--" },
