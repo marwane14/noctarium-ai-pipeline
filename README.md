@@ -8,7 +8,7 @@
 ![Godot](https://img.shields.io/badge/Godot-4.7_Headless-478CBF?logo=godotengine&logoColor=white)
 ![n8n](https://img.shields.io/badge/n8n-Alerts_SMTP-EA4B71?logo=n8n&logoColor=white)
 
-Pipeline d'orchestration distribué **Human-in-the-Loop** qui automatise la création d'assets 3D (`.glb`), de scènes Godot (`res://sandbox/`) et de plugins réutilisables (`res://addons/`), tout en gardant un contrôle humain strict et sans jamais exposer le projet principal à une dérive architecturale.
+Pipeline d'orchestration et de **télémétrie temps réel** qui observe automatiquement la création d'assets 3D (`.glb`), de scènes Godot (`res://sandbox/`) et les vérifications headless (`godot_check.sh`), sans jamais interférer avec le workflow de l'agent.
 
 ![Noctarium Mission Control — Comparateur 2D → 3D & Human-in-the-Loop](docs/mission-control.jpg)
 
@@ -39,14 +39,12 @@ flowchart LR
 
 ---
 
-## Workflow en 6 étapes
+## Flux observé automatiquement
 
-1. **Planification & Branche (`plan`)** : l'agent pioche la tâche, crée une branche dédiée `feat/<tache>` et publie son plan dans Mission Control.
-2. **Image 2D (`image_2d`)** : génération 2D guidée par l'optimiseur de prompts (avec **linter anti-pièges Hunyuan3D** en temps réel) et upload vers Mission Control.
-3. **Conversion 3D (`comfyui_3d`)** : appel du serveur MCP `noctarium-comfyui` qui démarre ComfyUI ROCm à la demande, exécute **Hunyuan3D 2.1 (Shape + Paint)** et synchronise le `.glb`.
-4. **Scène / Plugin Godot (`godot_code`)** : intégration typée Godot 4.7 dans `res://sandbox/` ou plugin autonome dans `res://addons/`.
-5. **Garde-fous Headless (`headless_test`)** : exécution de `scripts/godot_check.sh` (`--enforce-branch`, isolation, `godot --headless --check-only`).
-6. **Review Humaine & Alerte (`review`)** : notification Email via **n8n**, comparaison `2D → 3D` dans Mission Control, puis décision humaine (**Approuver** ou **Demander une retouche** avec feedback).
+1. **Heartbeat PC GPU & ComfyUI** : le serveur MCP `noctarium-comfyui` envoie un heartbeat continu en arrière-plan (statut GPU ROCm + état ComfyUI).
+2. **Génération 2D → 3D (`comfyui_3d`)** : chaque appel à `generate_3d_asset` crée automatiquement une entrée dans Mission Control, uploade l'image 2D source, suit l'exécution **Hunyuan3D 2.1 (Shape + Paint)** et synchronise le `.glb`.
+3. **Garde-fous Headless (`headless_test`)** : `scripts/godot_check.sh` remonte automatiquement le statut `PASS`/`FAIL` et les logs `godot --headless --check-only` (100% non-bloquant si Mission Control est coupé).
+4. **Comparateur & Alertes** : visualisation côte à côte `2D → 3D` (`<model-viewer>`) dans Mission Control et notification Email optionnelle via **n8n**.
 
 ---
 

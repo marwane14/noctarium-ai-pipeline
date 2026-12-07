@@ -27,17 +27,17 @@ PIPELINE_STEPS = [
     "comfyui_3d",
     "godot_code",
     "headless_test",
-    "review",
 ]
 
 TASK_TYPE_SKIPPED: Dict[str, List[str]] = {
     "asset_3d_scene": [],
-    "asset_3d_only": ["godot_code", "headless_test"],
+    "asset_3d_only": ["plan", "godot_code", "headless_test"],
+    "godot_check": ["plan", "image_2d", "comfyui_3d", "godot_code"],
     "godot_plugin": ["image_2d", "comfyui_3d"],
     "illustration_2d": ["comfyui_3d", "godot_code", "headless_test"],
 }
 
-system_paused = False
+ONLINE_TIMEOUT_SECONDS = 60
 agent_state: Dict[str, Any] = {
     "last_seen": 0.0,
     "worker_name": "PC GPU (ROCm)",
@@ -136,9 +136,9 @@ def get_full_state():
         rows = conn.execute("SELECT * FROM tasks ORDER BY id DESC").fetchall()
     now = time.time()
     last_seen = agent_state["last_seen"]
-    online = last_seen > 0 and (now - last_seen) < 30
+    online = last_seen > 0 and (now - last_seen) < ONLINE_TIMEOUT_SECONDS
     return {
-        "paused": system_paused,
+        "mode": "observer",
         "server_time": now,
         "pipeline_steps": PIPELINE_STEPS,
         "agent": {**agent_state, "online": online},
@@ -160,9 +160,12 @@ class AgentHeartbeat(BaseModel):
 
 class TaskCreate(BaseModel):
     title: str
-    prompt: str
-    task_type: str = "asset_3d_scene"
+    prompt: Optional[str] = ""
+    task_type: str = "asset_3d_only"
     raw_prompt: Optional[str] = ""
+    status: str = "running"
+    branch: Optional[str] = ""
+    plan: Optional[str] = ""
     meta: Optional[Dict[str, Any]] = None
 
 
@@ -175,6 +178,9 @@ class StepUpdate(BaseModel):
     step: str
     action: str  # "start", "end", "error" ou "skip"
     note: Optional[str] = ""
+    duration: Optional[float] = None
+    headless_status: Optional[str] = None
+    headless_log: Optional[str] = None
 
 
 class FinishUpdate(BaseModel):
@@ -182,21 +188,19 @@ class FinishUpdate(BaseModel):
     branch: Optional[str] = ""
     glb_url: Optional[str] = ""
     image_url: Optional[str] = ""
-    status: str = "review"  # "review" ou "error"
+    status: str = "done"  # "done", "error" ou "review"
     headless_status: Optional[str] = ""
     headless_log: Optional[str] = ""
-
-
-class ReviewDecision(BaseModel):
-    decision: str  # "approved" ou "changes_requested"
-    feedback: Optional[str] = ""
 
 
 # --- Routes Frontend & WebSocket ---
 @app.get("/", response_class=HTMLResponse)
 async def dashboard():
     html_path = Path(__file__).parent / "index.html"
-    return html_path.read_text(encoding="utf-8")
+    return HTMLResponse(
+        content=html_path.read_text(encoding="utf-8"),
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @app.websocket("/ws")
@@ -217,8 +221,9 @@ async def health():
     last_seen = agent_state["last_seen"]
     return {
         "status": "ok",
-        "paused": system_paused,
-        "agent_online": last_seen > 0 and (now - last_seen) < 30,
+        "mode": "observer",
+        "agent_online": last_seen > 0 and (now - last_seen) < ONLINE_TIMEOUT_SECONDS,
+        "comfyui": agent_state["comfyui"],
     }
 
 
@@ -232,15 +237,7 @@ async def agent_heartbeat(data: AgentHeartbeat):
         "comfyui": data.comfyui,
     })
     await notify_clients()
-    return {"ok": True, "paused": system_paused}
-
-
-@app.post("/api/system/pause")
-async def toggle_pause():
-    global system_paused
-    system_paused = not system_paused
-    await notify_clients()
-    return {"paused": system_paused}
+    return {"ok": True, "mode": "observer"}
 
 
 @app.post("/api/system/test-webhook")
@@ -251,7 +248,7 @@ async def test_webhook():
         "task_id": 0,
         "title": "Test alerte Noctarium",
         "task_type": "asset_3d_scene",
-        "status": "review",
+        "status": "done",
         "summary": "Alerte de test envoyée depuis Mission Control.",
         "branch": "feat/test-webhook",
         "headless_status": "PASS",
@@ -269,53 +266,40 @@ async def test_webhook():
 
 @app.post("/api/tasks")
 async def create_task(task: TaskCreate):
-    task_type = task.task_type if task.task_type in TASK_TYPE_SKIPPED else "asset_3d_scene"
+    task_type = task.task_type if task.task_type in TASK_TYPE_SKIPPED else "asset_3d_only"
+    status = task.status if task.status in ("running", "done", "error", "pending") else "running"
+    now = time.time()
+    finished_at = now if status in ("done", "error") else None
     initial_steps = {
         step: {"status": "skipped", "duration": 0}
         for step in TASK_TYPE_SKIPPED[task_type]
     }
+    prompt_val = task.prompt or ""
+    raw_prompt_val = task.raw_prompt or prompt_val
     with get_db() as conn:
         cur = conn.execute(
-            """INSERT INTO tasks (title, task_type, prompt, raw_prompt, meta_json, steps_json, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            """INSERT INTO tasks (title, task_type, prompt, raw_prompt, meta_json, status, plan, branch, steps_json, created_at, finished_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 task.title,
                 task_type,
-                task.prompt,
-                task.raw_prompt or task.prompt,
+                prompt_val,
+                raw_prompt_val,
                 json.dumps(task.meta or {}),
+                status,
+                task.plan or "",
+                task.branch or "",
                 json.dumps(initial_steps),
-                time.time(),
+                now,
+                finished_at,
             ),
         )
         task_id = cur.lastrowid
+    agent_state["last_seen"] = now
+    if status == "running":
+        agent_state["status"] = "busy"
     await notify_clients()
-    return {"id": task_id, "status": "pending"}
-
-
-@app.get("/api/tasks/next")
-async def get_next_task():
-    agent_state["last_seen"] = time.time()
-    if system_paused:
-        agent_state["status"] = "idle"
-        await notify_clients()
-        return {"task": None, "reason": "System is paused"}
-    with get_db() as conn:
-        row = conn.execute(
-            "SELECT * FROM tasks WHERE status = 'pending' ORDER BY id ASC LIMIT 1"
-        ).fetchone()
-        if not row:
-            agent_state["status"] = "idle"
-            await notify_clients()
-            return {"task": None}
-        conn.execute(
-            "UPDATE tasks SET status = 'running' WHERE id = ?", (row["id"],)
-        )
-    agent_state["status"] = "busy"
-    task = serialize_task(row)
-    task["status"] = "running"
-    await notify_clients()
-    return {"task": task}
+    return {"id": task_id, "status": status}
 
 
 @app.post("/api/tasks/{task_id}/plan")
@@ -327,6 +311,7 @@ async def set_plan(task_id: int, data: PlanUpdate):
         )
         if cur.rowcount == 0:
             raise HTTPException(404, "Task not found")
+    agent_state["last_seen"] = time.time()
     await notify_clients()
     return {"ok": True}
 
@@ -337,6 +322,7 @@ async def update_step(task_id: int, data: StepUpdate):
         raise HTTPException(400, f"Invalid step: {data.step}")
     if data.action not in ("start", "end", "error", "skip"):
         raise HTTPException(400, f"Invalid action: {data.action}")
+    now = time.time()
     with get_db() as conn:
         row = conn.execute(
             "SELECT steps_json FROM tasks WHERE id = ?", (task_id,)
@@ -344,30 +330,36 @@ async def update_step(task_id: int, data: StepUpdate):
         if not row:
             raise HTTPException(404, "Task not found")
         steps = json.loads(row["steps_json"] or "{}")
-        now = time.time()
         start = steps.get(data.step, {}).get("start", now)
         if data.action == "start":
             steps[data.step] = {"status": "running", "start": now, "duration": 0, "note": data.note or ""}
         elif data.action == "end":
+            dur = round(data.duration, 1) if data.duration is not None else round(now - start, 1)
             steps[data.step] = {
                 "status": "done",
                 "start": start,
-                "duration": round(now - start, 1),
+                "duration": dur,
                 "note": data.note or "",
             }
         elif data.action == "error":
+            dur = round(data.duration, 1) if data.duration is not None else round(now - start, 1)
             steps[data.step] = {
                 "status": "error",
                 "start": start,
-                "duration": round(now - start, 1),
+                "duration": dur,
                 "note": data.note or "",
             }
         elif data.action == "skip":
             steps[data.step] = {"status": "skipped", "duration": 0, "note": data.note or ""}
         conn.execute(
-            "UPDATE tasks SET steps_json = ? WHERE id = ?",
-            (json.dumps(steps), task_id),
+            """UPDATE tasks
+               SET steps_json = ?,
+                   headless_status = COALESCE(NULLIF(?, ''), headless_status),
+                   headless_log = COALESCE(NULLIF(?, ''), headless_log)
+               WHERE id = ?""",
+            (json.dumps(steps), data.headless_status or "", data.headless_log or "", task_id),
         )
+    agent_state["last_seen"] = now
     await notify_clients()
     return {"ok": True, "steps": steps}
 
@@ -386,6 +378,7 @@ async def upload_image(task_id: int, file: UploadFile = File(...)):
         dest.write_bytes(await file.read())
         image_url = f"/assets/task_{task_id}_r{rev}{ext}"
         conn.execute("UPDATE tasks SET image_url = ? WHERE id = ?", (image_url, task_id))
+    agent_state["last_seen"] = time.time()
     await notify_clients()
     return {"ok": True, "image_url": image_url}
 
@@ -407,12 +400,14 @@ async def upload_asset(task_id: int, file: UploadFile = File(...)):
             "UPDATE tasks SET glb_url = ?, glb_size_bytes = ? WHERE id = ?",
             (glb_url, len(content), task_id),
         )
+    agent_state["last_seen"] = time.time()
     await notify_clients()
     return {"ok": True, "glb_url": glb_url, "size_bytes": len(content)}
 
 
 @app.post("/api/tasks/{task_id}/finish")
 async def finish_task(task_id: int, data: FinishUpdate):
+    now = time.time()
     with get_db() as conn:
         row = conn.execute(
             "SELECT title, task_type, revision, branch, steps_json FROM tasks WHERE id = ?",
@@ -421,8 +416,6 @@ async def finish_task(task_id: int, data: FinishUpdate):
         if not row:
             raise HTTPException(404, "Task not found")
         steps = json.loads(row["steps_json"] or "{}")
-        if data.status == "review":
-            steps["review"] = {"status": "running", "start": time.time(), "duration": 0, "note": "En attente de validation"}
         final_branch = data.branch or row["branch"] or ""
         conn.execute(
             """UPDATE tasks
@@ -444,10 +437,11 @@ async def finish_task(task_id: int, data: FinishUpdate):
                 data.headless_status,
                 data.headless_log,
                 json.dumps(steps),
-                time.time(),
+                now,
                 task_id,
             ),
         )
+    agent_state["last_seen"] = now
     agent_state["status"] = "idle"
     await notify_clients()
 
@@ -467,49 +461,6 @@ async def finish_task(task_id: int, data: FinishUpdate):
         except Exception:
             pass
 
-    return {"ok": True}
-
-
-@app.post("/api/tasks/{task_id}/review")
-async def review_task(task_id: int, data: ReviewDecision):
-    if data.decision not in ("approved", "changes_requested"):
-        raise HTTPException(400, "Invalid decision")
-    with get_db() as conn:
-        row = conn.execute(
-            "SELECT task_type, revision, steps_json FROM tasks WHERE id = ?", (task_id,)
-        ).fetchone()
-        if not row:
-            raise HTTPException(404, "Task not found")
-        steps = json.loads(row["steps_json"] or "{}")
-        now = time.time()
-        if data.decision == "approved":
-            rev_step = steps.get("review", {})
-            start = rev_step.get("start", now)
-            steps["review"] = {
-                "status": "done",
-                "start": start,
-                "duration": round(now - start, 1),
-                "note": "Approuvé",
-            }
-            conn.execute(
-                """UPDATE tasks
-                   SET status = 'approved', review_feedback = ?, steps_json = ?, finished_at = ?
-                   WHERE id = ?""",
-                (data.feedback or "", json.dumps(steps), now, task_id),
-            )
-        else:
-            task_type = row["task_type"] if row["task_type"] in TASK_TYPE_SKIPPED else "asset_3d_scene"
-            reset_steps = {
-                step: {"status": "skipped", "duration": 0}
-                for step in TASK_TYPE_SKIPPED[task_type]
-            }
-            conn.execute(
-                """UPDATE tasks
-                   SET status = 'pending', review_feedback = ?, revision = ?, steps_json = ?, finished_at = NULL
-                   WHERE id = ?""",
-                (data.feedback or "", (row["revision"] or 1) + 1, json.dumps(reset_steps), task_id),
-            )
-    await notify_clients()
     return {"ok": True}
 
 

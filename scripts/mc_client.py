@@ -88,7 +88,17 @@ def main() -> None:
     hb.add_argument("--loop", action="store_true")
     hb.add_argument("--interval", type=int, default=15)
 
-    sub.add_parser("next", help="Claim next pending task")
+    st_cmd = sub.add_parser("start", help="Start a new observed run")
+    st_cmd.add_argument("--title", required=True)
+    st_cmd.add_argument(
+        "--type",
+        dest="task_type",
+        default="asset_3d_scene",
+        choices=["asset_3d_scene", "asset_3d_only", "godot_check", "godot_plugin", "illustration_2d"],
+    )
+    st_cmd.add_argument("--branch", default="")
+    st_cmd.add_argument("--plan", default="")
+    st_cmd.add_argument("--prompt", default="")
 
     pl = sub.add_parser("plan", help="Submit plan and branch for task")
     pl.add_argument("task_id", type=int)
@@ -101,7 +111,7 @@ def main() -> None:
     st.add_argument("task_id", type=int)
     st.add_argument(
         "step",
-        choices=["plan", "image_2d", "comfyui_3d", "godot_code", "headless_test", "review"],
+        choices=["plan", "image_2d", "comfyui_3d", "godot_code", "headless_test"],
     )
     st.add_argument("action", choices=["start", "end", "error", "skip"])
     st.add_argument("--note", default="")
@@ -117,7 +127,7 @@ def main() -> None:
     fn = sub.add_parser("finish", help="Finish task and submit for review")
     fn.add_argument("task_id", type=int)
     fn.add_argument("--summary", required=True)
-    fn.add_argument("--status", default="review", choices=["review", "error"])
+    fn.add_argument("--status", default="done", choices=["done", "error", "review"])
     fn.add_argument("--branch", default="")
     fn.add_argument("--headless-status", default="", choices=["", "PASS", "FAIL"])
     fn.add_argument("--headless-log", default="")
@@ -147,8 +157,22 @@ def main() -> None:
                     time.sleep(max(3, args.interval))
             except KeyboardInterrupt:
                 pass
-    elif args.cmd == "next":
-        print(json.dumps(_request_json(args.url, "GET", "/api/tasks/next"), indent=2))
+    elif args.cmd == "start":
+        res = _request_json(
+            args.url,
+            "POST",
+            "/api/tasks",
+            {
+                "title": args.title,
+                "task_type": args.task_type,
+                "status": "running",
+                "branch": args.branch,
+                "plan": args.plan,
+                "prompt": args.prompt,
+                "raw_prompt": args.prompt,
+            },
+        )
+        print(json.dumps(res, indent=2))
     elif args.cmd == "plan":
         plan_text = (
             Path(args.plan_file).read_text(encoding="utf-8")

@@ -6,253 +6,233 @@
   <title>Noctarium — Mission Control</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.5.0/model-viewer.min.js"></script>
+  <style>
+    body {
+      background-color: #060913;
+      background-image:
+        radial-gradient(ellipse 80% 50% at 50% -10%, rgba(99, 102, 241, 0.14), transparent),
+        radial-gradient(ellipse 50% 40% at 90% 10%, rgba(16, 185, 129, 0.06), transparent);
+    }
+    .studio-grid {
+      background-color: #070b16;
+      background-image:
+        linear-gradient(to right, rgba(148, 163, 184, 0.05) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(148, 163, 184, 0.05) 1px, transparent 1px);
+      background-size: 24px 24px;
+    }
+    .studio-spotlight {
+      background: radial-gradient(circle at 50% 55%, rgba(99, 102, 241, 0.16) 0%, rgba(15, 23, 42, 0.7) 55%, #070b16 100%);
+    }
+    @keyframes spin-slow {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    @keyframes pulse-ring {
+      0%, 100% { transform: scale(1); opacity: 0.55; }
+      50% { transform: scale(1.16); opacity: 0.15; }
+    }
+    .animate-spin-slow { animation: spin-slow 9s linear infinite; }
+    .animate-pulse-ring { animation: pulse-ring 2s ease-in-out infinite; }
+  </style>
 </head>
-<body class="bg-slate-950 text-slate-100 min-h-screen p-4 md:p-6 font-sans antialiased">
-  <div class="max-w-7xl mx-auto space-y-5">
+<body class="text-slate-100 min-h-screen p-3 sm:p-5 font-sans antialiased">
+  <div class="max-w-[1440px] mx-auto space-y-4">
 
-    <!-- Bandeau supérieur -->
-    <header class="bg-slate-900/90 border border-slate-800 p-4 rounded-xl space-y-3">
-      <div class="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <div class="flex items-center gap-2.5">
-            <h1 class="text-xl font-bold text-indigo-400 tracking-tight">Noctarium — Mission Control</h1>
-            <span class="text-[11px] px-2 py-0.5 rounded bg-indigo-950 text-indigo-300 border border-indigo-800/60">Human-in-the-Loop</span>
-          </div>
-          <p id="last-summary" class="text-xs text-slate-400 mt-1">HomeLab Control Plane ↔ PC GPU (ROCm)</p>
+    <!-- Top Telemetry Bar -->
+    <header class="bg-slate-900/75 backdrop-blur-md border border-slate-800/80 px-4 py-3 rounded-2xl flex flex-wrap items-center justify-between gap-3 shadow-lg shadow-black/30">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-indigo-600/20 border border-indigo-500/40 flex items-center justify-center text-indigo-400 shrink-0">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2L2 7l10 5 10-5-10-5z"/>
+            <path d="M2 17l10 5 10-5"/>
+            <path d="M2 12l10 5 10-5"/>
+          </svg>
         </div>
-        <div class="flex flex-wrap items-center gap-2.5">
-          <span id="ws-status" class="text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-400 border border-slate-700">Connexion...</span>
-          <span id="agent-status" class="text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-400 border border-slate-700">PC GPU : Hors ligne</span>
-          <button onclick="togglePause()" id="pause-btn" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-amber-600 hover:bg-amber-500 transition">
-            Pause / Kill Switch
-          </button>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-base sm:text-lg font-bold text-slate-100 tracking-tight">Noctarium — Mission Control</h1>
+            <span class="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-indigo-950/90 text-indigo-300 border border-indigo-700/50">Observateur Live</span>
+          </div>
+          <p id="last-summary" class="text-xs text-slate-400 truncate max-w-xl">Flux passif en direct · HomeLab ↔ PC GPU (ROCm)</p>
         </div>
       </div>
 
-      <!-- KPI rapides -->
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t border-slate-800/80 text-xs">
-        <div class="bg-slate-950/70 border border-slate-800/80 rounded-lg px-3 py-2 flex items-center justify-between">
-          <span class="text-slate-400">En attente</span>
-          <span id="kpi-pending" class="font-mono font-bold text-slate-200">0</span>
+      <!-- Inline KPIs -->
+      <div class="hidden xl:flex items-center gap-2 text-xs">
+        <div class="px-3 py-1.5 rounded-xl bg-slate-950/80 border border-slate-800/80 flex items-center gap-2">
+          <span class="text-slate-400">Flux</span>
+          <span id="kpi-total" class="font-mono font-bold text-slate-100">0</span>
         </div>
-        <div class="bg-slate-950/70 border border-slate-800/80 rounded-lg px-3 py-2 flex items-center justify-between">
+        <div class="px-3 py-1.5 rounded-xl bg-slate-950/80 border border-slate-800/80 flex items-center gap-2">
+          <span class="w-1.5 h-1.5 rounded-full bg-indigo-400"></span>
           <span class="text-slate-400">En cours</span>
           <span id="kpi-running" class="font-mono font-bold text-indigo-300">0</span>
         </div>
-        <div class="bg-slate-950/70 border border-slate-800/80 rounded-lg px-3 py-2 flex items-center justify-between">
-          <span class="text-slate-400">À valider</span>
-          <span id="kpi-review" class="font-mono font-bold text-amber-300">0</span>
+        <div class="px-3 py-1.5 rounded-xl bg-slate-950/80 border border-slate-800/80 flex items-center gap-2">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+          <span class="text-slate-400">Terminés</span>
+          <span id="kpi-done" class="font-mono font-bold text-emerald-300">0</span>
         </div>
-        <div class="bg-slate-950/70 border border-slate-800/80 rounded-lg px-3 py-2 flex items-center justify-between">
-          <span class="text-slate-400">Approuvées</span>
-          <span id="kpi-approved" class="font-mono font-bold text-emerald-300">0</span>
+        <div class="px-3 py-1.5 rounded-xl bg-slate-950/80 border border-slate-800/80 flex items-center gap-2">
+          <span class="w-1.5 h-1.5 rounded-full bg-rose-400"></span>
+          <span class="text-slate-400">Erreurs</span>
+          <span id="kpi-error" class="font-mono font-bold text-rose-300">0</span>
         </div>
+      </div>
+
+      <!-- Live Status Pills -->
+      <div class="flex flex-wrap items-center gap-2">
+        <span id="ws-status" class="text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-400 border border-slate-700 flex items-center gap-1.5">
+          <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>Connexion...
+        </span>
+        <span id="agent-status" class="text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-400 border border-slate-700 flex items-center gap-1.5">
+          <span class="w-1.5 h-1.5 rounded-full bg-slate-500"></span>PC GPU : Hors ligne
+        </span>
+        <span id="comfyui-status" class="hidden text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-400 border border-slate-700">
+          ComfyUI : --
+        </span>
       </div>
     </header>
 
-    <!-- Map du Pipeline + Validation Humaine -->
-    <section class="bg-slate-900/90 border border-slate-800 p-5 rounded-xl space-y-4">
-      <div class="flex flex-wrap justify-between items-center gap-3">
-        <div class="flex flex-wrap items-center gap-2.5">
-          <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Pipeline en direct</h2>
-          <span id="active-task-title" class="text-sm font-semibold text-indigo-300">Aucune tâche active</span>
-          <span id="active-task-type" class="hidden text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700"></span>
-          <span id="active-task-rev" class="hidden text-[11px] px-2 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-800"></span>
-          <button id="active-task-branch" onclick="copyBranch()" class="hidden text-[11px] px-2 py-0.5 rounded bg-slate-950 hover:bg-slate-800 text-slate-300 border border-slate-700 font-mono transition" title="Copier git checkout"></button>
+    <!-- Hero Visual Stage -->
+    <section class="bg-slate-900/75 backdrop-blur-md border border-slate-800/80 p-4 sm:p-5 rounded-2xl space-y-4 shadow-xl shadow-black/40">
+      <!-- Stage Header -->
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2.5 min-w-0">
+          <span id="active-status-pill" class="hidden text-[11px] font-semibold px-2.5 py-0.5 rounded-full border"></span>
+          <h2 id="active-task-title" class="text-base sm:text-lg font-bold text-slate-100 truncate">Aucune activité récente</h2>
+          <span id="active-task-type" class="hidden text-[11px] px-2 py-0.5 rounded-md bg-slate-800/90 text-slate-300 border border-slate-700/80"></span>
+          <button id="active-task-branch" onclick="copyBranch()" class="hidden text-[11px] px-2.5 py-0.5 rounded-md bg-slate-950 hover:bg-slate-800 text-indigo-300 border border-slate-700/80 font-mono transition" title="Copier git checkout"></button>
+          <button id="follow-live-btn" onclick="followLive()" class="hidden text-[11px] px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold transition flex items-center gap-1.5">
+            <span class="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span>Suivre le direct
+          </button>
         </div>
-        <div class="text-xs text-slate-400 font-mono">
-          Temps total : <span id="total-timer" class="text-slate-200 font-semibold">--:--</span>
-        </div>
-      </div>
 
-      <!-- Barre de progression -->
-      <div class="w-full h-1.5 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
-        <div id="pipeline-progress" class="h-full bg-indigo-500 transition-all duration-300" style="width: 0%"></div>
-      </div>
-
-      <!-- 6 Étapes -->
-      <div id="pipeline-map" class="grid grid-cols-2 lg:grid-cols-6 gap-3"></div>
-
-      <!-- Bandeau Human-in-the-Loop -->
-      <div id="review-banner" class="hidden bg-amber-950/30 border border-amber-700/60 rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div>
-          <p class="text-sm font-semibold text-amber-300">Validation humaine requise</p>
-          <p class="text-xs text-slate-300 mt-0.5">Vérifiez le modèle 3D, l'image 2D et le check Godot avant d'approuver ou de demander une retouche.</p>
-        </div>
-        <div class="flex flex-wrap items-center gap-2 flex-1 md:max-w-xl justify-end">
-          <input id="review-feedback-input" type="text" placeholder="Commentaire / retouche souhaitée..." class="flex-1 min-w-[200px] bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-amber-500" />
-          <button onclick="submitReview('changes_requested')" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-600 hover:bg-amber-500 text-white transition">Demander une retouche</button>
-          <button onclick="submitReview('approved')" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition">Approuver</button>
+        <div class="flex flex-wrap items-center gap-2 text-xs">
+          <div class="px-2.5 py-1 rounded-lg bg-slate-950/90 border border-slate-800 font-mono text-slate-400">
+            Durée : <span id="total-timer" class="text-slate-100 font-semibold">--:--</span>
+          </div>
+          <div id="view-controls" class="flex items-center gap-1 bg-slate-950/90 p-1 rounded-lg border border-slate-800">
+            <button onclick="setViewMode('split')" id="view-split" class="px-2.5 py-1 rounded-md bg-indigo-600 text-white font-medium transition">2D → 3D</button>
+            <button onclick="setViewMode('3d')" id="view-3d" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-slate-200 transition">3D</button>
+            <button onclick="setViewMode('2d')" id="view-2d" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-slate-200 transition">2D</button>
+          </div>
+          <button id="rotate-btn" onclick="toggleAutoRotate()" class="hidden px-2.5 py-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 text-slate-300 border border-slate-800 transition" title="Activer/désactiver la rotation 3D">
+            ↻ Rotation
+          </button>
+          <a id="glb-download" href="#" download class="hidden px-3 py-1.5 rounded-lg bg-emerald-600/90 hover:bg-emerald-500 text-white font-semibold transition">
+            ↓ .GLB
+          </a>
         </div>
       </div>
 
-      <!-- Note de feedback précédente -->
-      <div id="feedback-note" class="hidden text-xs bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-300"></div>
+      <!-- Connected 5-Step Visual Stepper -->
+      <div id="pipeline-stepper" class="relative pt-1">
+        <div class="hidden md:block absolute top-6 left-10 right-10 h-0.5 bg-slate-800/90 rounded-full overflow-hidden">
+          <div id="pipeline-progress" class="h-full bg-gradient-to-r from-indigo-500 via-cyan-400 to-emerald-400 transition-all duration-500" style="width: 0%"></div>
+        </div>
+        <div id="pipeline-map" class="relative grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5"></div>
+      </div>
+
+      <!-- Main Studio Viewport (2D -> 3D or Godot Check Visual) -->
+      <div id="stage-viewport">
+        <div id="comparator-grid" class="grid grid-cols-1 md:grid-cols-2 gap-4 h-[380px] lg:h-[440px]">
+          <!-- 2D Source Pane -->
+          <div id="image-pane" class="relative studio-grid rounded-xl border border-slate-800/90 flex items-center justify-center overflow-hidden p-4 group">
+            <span class="text-xs text-slate-500">Aucune image 2D reçue.</span>
+          </div>
+          <!-- 3D Model Pane -->
+          <div id="viewer-pane" class="relative studio-spotlight rounded-xl border border-slate-800/90 flex items-center justify-center overflow-hidden">
+            <span class="text-xs text-slate-500">Aucun asset 3D (.glb) reçu.</span>
+          </div>
+        </div>
+
+        <!-- Dedicated Godot Headless Visual Card (shown for godot_check) -->
+        <div id="godot-stage-card" class="hidden rounded-xl border border-slate-800/90 bg-slate-950/90 p-5 h-[380px] lg:h-[440px] flex flex-col gap-4"></div>
+      </div>
+
+      <!-- Structured Metadata Strip -->
+      <div id="meta-strip" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2 text-xs"></div>
+
+      <!-- Compact Inspector Tabs -->
+      <div class="bg-slate-950/80 border border-slate-800/80 rounded-xl p-3.5 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5 text-xs">
+            <button onclick="setInspectorTab('headless')" id="tab-headless" class="px-2.5 py-1 rounded-lg font-semibold bg-indigo-600 text-white transition flex items-center gap-1.5">
+              Logs Godot <span id="headless-badge" class="hidden text-[10px] px-1.5 rounded"></span>
+            </button>
+            <button onclick="setInspectorTab('details')" id="tab-details" class="px-2.5 py-1 rounded-lg font-semibold bg-slate-900 text-slate-400 hover:text-slate-200 transition">Détails & Chemins</button>
+            <button onclick="setInspectorTab('context')" id="tab-context" class="px-2.5 py-1 rounded-lg font-semibold bg-slate-900 text-slate-400 hover:text-slate-200 transition">Contexte</button>
+          </div>
+        </div>
+        <pre id="inspector-content" class="text-xs text-slate-300 bg-slate-950/90 p-3 rounded-lg whitespace-pre-wrap max-h-44 overflow-y-auto border border-slate-800/70 font-mono leading-relaxed">En attente d'activité...</pre>
+      </div>
     </section>
 
-    <!-- Atelier de Review : Inspecteur + Comparateur 2D -> 3D -->
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-      <!-- Inspecteur Agent -->
-      <section class="lg:col-span-5 bg-slate-900/90 border border-slate-800 p-5 rounded-xl flex flex-col">
-        <div class="flex items-center justify-between gap-2 mb-3">
-          <div class="flex items-center gap-1.5 text-xs">
-            <button onclick="setInspectorTab('plan')" id="tab-plan" class="px-2.5 py-1 rounded-md font-semibold bg-indigo-600 text-white transition">Plan</button>
-            <button onclick="setInspectorTab('prompt')" id="tab-prompt" class="px-2.5 py-1 rounded-md font-semibold bg-slate-950 text-slate-400 hover:text-slate-200 transition">Prompt</button>
-            <button onclick="setInspectorTab('headless')" id="tab-headless" class="px-2.5 py-1 rounded-md font-semibold bg-slate-950 text-slate-400 hover:text-slate-200 transition flex items-center gap-1.5">
-              Godot <span id="headless-badge" class="hidden text-[10px] px-1.5 py-0.2 rounded"></span>
-            </button>
-          </div>
+    <!-- Visual Thumbnail Gallery -->
+    <section class="bg-slate-900/75 backdrop-blur-md border border-slate-800/80 p-4 sm:p-5 rounded-2xl space-y-4 shadow-lg shadow-black/30">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Galerie du flux</h2>
+          <span id="gallery-count" class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-slate-950 text-slate-400 border border-slate-800">0</span>
         </div>
-        <pre id="inspector-content" class="flex-1 text-xs text-slate-300 bg-slate-950 p-4 rounded-lg whitespace-pre-wrap min-h-[260px] max-h-[300px] overflow-y-auto border border-slate-800 font-mono">En attente du plan de l'agent...</pre>
-      </section>
-
-      <!-- Comparateur 2D -> 3D -->
-      <section class="lg:col-span-7 bg-slate-900/90 border border-slate-800 p-5 rounded-xl flex flex-col">
-        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-          <div class="flex items-center gap-2">
-            <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Comparateur 2D → 3D</h2>
-            <span id="glb-size-badge" class="hidden text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-300 font-mono"></span>
-          </div>
-          <div class="flex items-center gap-1.5 text-xs">
-            <button onclick="setViewMode('split')" id="view-split" class="px-2.5 py-1 rounded-md bg-indigo-600 text-white font-medium">Côte à côte</button>
-            <button onclick="setViewMode('3d')" id="view-3d" class="px-2.5 py-1 rounded-md bg-slate-950 text-slate-400 hover:text-slate-200">3D</button>
-            <button onclick="setViewMode('2d')" id="view-2d" class="px-2.5 py-1 rounded-md bg-slate-950 text-slate-400 hover:text-slate-200">2D</button>
-            <a id="glb-download" href="#" download class="hidden px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200">Télécharger .glb</a>
-          </div>
+        <div id="history-filters" class="flex items-center gap-1.5 text-xs">
+          <button onclick="setFilter('all')" data-filter="all" class="filter-btn px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-medium transition">Tout</button>
+          <button onclick="setFilter('running')" data-filter="running" class="filter-btn px-2.5 py-1 rounded-lg bg-slate-950 text-slate-400 hover:text-slate-200 transition">En cours</button>
+          <button onclick="setFilter('done')" data-filter="done" class="filter-btn px-2.5 py-1 rounded-lg bg-slate-950 text-slate-400 hover:text-slate-200 transition">Terminés</button>
+          <button onclick="setFilter('error')" data-filter="error" class="filter-btn px-2.5 py-1 rounded-lg bg-slate-950 text-slate-400 hover:text-slate-200 transition">Erreurs</button>
         </div>
+      </div>
 
-        <div id="comparator-grid" class="grid grid-cols-1 md:grid-cols-2 gap-3 h-72">
-          <div id="image-pane" class="bg-slate-950 rounded-lg border border-slate-800 flex items-center justify-center overflow-hidden p-2 text-xs text-slate-500">
-            Aucune image 2D générée.
-          </div>
-          <div id="viewer-pane" class="bg-slate-950 rounded-lg border border-slate-800 flex items-center justify-center overflow-hidden text-xs text-slate-500">
-            Aucun asset 3D (.glb) généré.
-          </div>
-        </div>
-      </section>
-    </div>
-
-    <!-- Compositeur de tâche (Prompt Optimizer) + Historique cliquable -->
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-      <!-- Compositeur Noctarium -->
-      <section class="lg:col-span-5 bg-slate-900/90 border border-slate-800 p-5 rounded-xl space-y-3">
-        <div class="flex items-center justify-between">
-          <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Nouvelle tâche (Optimiseur Noctarium)</h2>
-        </div>
-
-        <!-- Sélecteur de type -->
-        <div id="type-chips" class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-xs">
-          <button type="button" onclick="selectTaskType('asset_3d_scene')" data-type="asset_3d_scene" class="type-chip px-2 py-1.5 rounded-lg border font-medium transition">3D + Scène</button>
-          <button type="button" onclick="selectTaskType('asset_3d_only')" data-type="asset_3d_only" class="type-chip px-2 py-1.5 rounded-lg border font-medium transition">Prop 3D</button>
-          <button type="button" onclick="selectTaskType('godot_plugin')" data-type="godot_plugin" class="type-chip px-2 py-1.5 rounded-lg border font-medium transition">Plugin addons/</button>
-          <button type="button" onclick="selectTaskType('illustration_2d')" data-type="illustration_2d" class="type-chip px-2 py-1.5 rounded-lg border font-medium transition">Image [2D]</button>
-        </div>
-
-        <form onsubmit="addTask(event)" class="space-y-3">
-          <input id="task-title" required placeholder="Titre (ex: Chandelier en laiton terni)" class="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-sm focus:outline-none focus:border-indigo-500" />
-          <textarea id="task-prompt" required rows="3" oninput="onPromptInput()" placeholder="Décrivez l'objet ou le plugin (formes, état d'usure, usage dans Noctarium)..." class="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-sm focus:outline-none focus:border-indigo-500"></textarea>
-
-          <!-- Linter anti-pièges Hunyuan3D -->
-          <div id="prompt-linter" class="hidden space-y-1.5"></div>
-
-          <!-- Presets Noctarium -->
-          <div id="presets-box" class="space-y-2.5 pt-1">
-            <div id="preset-materials-wrap">
-              <p class="text-[11px] text-slate-400 mb-1">Matière dominante</p>
-              <div id="preset-materials" class="flex flex-wrap gap-1.5 text-[11px]"></div>
-            </div>
-            <div id="preset-godot-wrap" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <div>
-                <p class="text-[11px] text-slate-400 mb-1">Échelle Godot</p>
-                <div id="preset-scales" class="flex flex-wrap gap-1 text-[11px]"></div>
-              </div>
-              <div>
-                <p class="text-[11px] text-slate-400 mb-1">Interaction</p>
-                <div id="preset-interactions" class="flex flex-wrap gap-1 text-[11px]"></div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Aperçu prompt compilé -->
-          <details class="bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs">
-            <summary class="cursor-pointer text-slate-400 hover:text-slate-200 font-medium">Aperçu du prompt compilé envoyé à l'agent</summary>
-            <pre id="compiled-prompt-preview" class="mt-2 text-[11px] text-slate-300 whitespace-pre-wrap font-mono leading-relaxed"></pre>
-          </details>
-
-          <button type="submit" class="w-full bg-indigo-600 hover:bg-indigo-500 py-2.5 rounded-lg text-sm font-semibold transition">Ajouter à la file</button>
-        </form>
-      </section>
-
-      <!-- File d'attente & Historique cliquable -->
-      <section class="lg:col-span-7 bg-slate-900/90 border border-slate-800 p-5 rounded-xl flex flex-col">
-        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-          <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">File d'attente & Historique (cliquable)</h2>
-          <div id="history-filters" class="flex items-center gap-1 text-[11px]">
-            <button onclick="setFilter('all')" data-filter="all" class="filter-btn px-2 py-1 rounded bg-indigo-600 text-white">Toutes</button>
-            <button onclick="setFilter('active')" data-filter="active" class="filter-btn px-2 py-1 rounded bg-slate-950 text-slate-400">Actives</button>
-            <button onclick="setFilter('review')" data-filter="review" class="filter-btn px-2 py-1 rounded bg-slate-950 text-slate-400">À valider</button>
-            <button onclick="setFilter('done')" data-filter="done" class="filter-btn px-2 py-1 rounded bg-slate-950 text-slate-400">Terminées</button>
-          </div>
-        </div>
-        <div id="task-list" class="space-y-2 flex-1 max-h-[430px] overflow-y-auto pr-1"></div>
-      </section>
-    </div>
+      <div id="task-gallery" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4"></div>
+    </section>
 
   </div>
 
+  <!-- 2D Lightbox Modal -->
+  <div id="lightbox" onclick="closeLightbox()" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
+    <div onclick="event.stopPropagation()" class="relative max-w-4xl max-h-[90vh] bg-slate-900 border border-slate-700 rounded-2xl p-3 shadow-2xl">
+      <button onclick="closeLightbox()" class="absolute -top-3 -right-3 w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 flex items-center justify-center text-sm font-bold shadow-lg">✕</button>
+      <img id="lightbox-img" src="" alt="Aperçu 2D agrandi" class="max-h-[82vh] max-w-full object-contain rounded-xl" />
+    </div>
+  </div>
+
   <script>
-    const STEP_LABELS = {
-      plan: "1. Planification",
-      image_2d: "2. Image 2D",
-      comfyui_3d: "3. ComfyUI 3D",
-      godot_code: "4. Godot GDScript",
-      headless_test: "5. Test Headless",
-      review: "6. Prêt Review"
+    const STEP_META = {
+      plan: { label: "Planification", icon: `<path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/>` },
+      image_2d: { label: "Image 2D", icon: `<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/>` },
+      comfyui_3d: { label: "ComfyUI 3D", icon: `<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>` },
+      godot_code: { label: "Godot GDScript", icon: `<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>` },
+      headless_test: { label: "Test Headless", icon: `<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/>` }
     };
 
     const TASK_TYPE_LABELS = {
       asset_3d_scene: "3D + Scène",
-      asset_3d_only: "Prop 3D",
+      asset_3d_only: "Asset 3D",
+      godot_check: "Check Godot",
       godot_plugin: "Plugin addons/",
-      illustration_2d: "Image [2D]"
+      illustration_2d: "Image 2D"
     };
 
     const STATUS_BADGE = {
-      pending: "bg-slate-800 text-slate-300 border-slate-700",
-      running: "bg-indigo-950 text-indigo-300 border-indigo-700",
-      review: "bg-amber-950 text-amber-300 border-amber-700",
-      approved: "bg-emerald-950 text-emerald-300 border-emerald-700",
-      error: "bg-rose-950 text-rose-300 border-rose-700"
+      pending: "bg-slate-800/90 text-slate-300 border-slate-700",
+      running: "bg-indigo-950/90 text-indigo-300 border-indigo-600/70",
+      done: "bg-emerald-950/90 text-emerald-300 border-emerald-700/70",
+      approved: "bg-emerald-950/90 text-emerald-300 border-emerald-700/70",
+      review: "bg-amber-950/90 text-amber-300 border-amber-700/70",
+      error: "bg-rose-950/90 text-rose-300 border-rose-700/70"
     };
 
-    const MATERIALS = ["Fer forgé rouillé", "Laiton rayé", "Bois sombre", "Cuir patiné", "Verre soufflé épais", "Obsidienne & or noirci"];
-    const SCALES = ["Petit (~0.2m)", "Moyen (~0.6m)", "Grand (~1.5m)"];
-    const INTERACTIONS = ["Statique + Collision", "Ramassable (Item)", "Interactif (Toggle)"];
-
-    const HUNYUAN_LINTER_RULES = [
-      { re: /flamme|feu|bougie allum|torche|braise/i, msg: "Hunyuan3D reconstruit mal les flammes : décrivez l'objet éteint et ajoutez la flamme/lumière côté Godot." },
-      { re: /fumée|vapeur|brouillard|brume/i, msg: "Évitez fumée/vapeur sur l'image source : utilisez des particules GPU dans Godot." },
-      { re: /liquide qui coule|eau qui coule|cascade/i, msg: "Évitez les liquides en mouvement : modélisez un récipient fermé ou teinté." },
-      { re: /chaîne fine|fil fin|câble fin|toile d'araignée|poils|cheveux/i, msg: "Les fils/chaînes trop fins cassent le maillage 3D : épaississez les maillons ou passez par Godot." },
-      { re: /verre transparent|cristal transparent/i, msg: "Préférez un verre épais légèrement teinté ou givré avec monture métallique solide." },
-      { re: /low-poly|cartoon|néon|futuriste|sci-fi/i, msg: "Attention DA Noctarium : style attendu = Dark Stylized Realism fin XIXe–1950 (pas de low-poly/sci-fi)." }
-    ];
-
-    let state = { paused: false, server_time: 0, pipeline_steps: [], agent: { online: false, last_seen: 0, status: "offline" }, tasks: [] };
-    let selectedTaskId = null;
-    let inspectorTab = "plan";
+    let state = { mode: "observer", server_time: 0, pipeline_steps: [], agent: { online: false, last_seen: 0, status: "offline", comfyui: "unknown" }, tasks: [] };
+    let pinnedTaskId = null;
+    let inspectorTab = "headless";
     let viewMode = "split";
     let taskFilter = "all";
+    let autoRotate = true;
     let currentGlbUrl = "";
+    let currentGlbGeneratingKey = "";
     let currentImageUrl = "";
     let ws;
-
-    const composer = {
-      task_type: "asset_3d_scene",
-      material: "",
-      scale: "Moyen (~0.6m)",
-      interaction: "Statique + Collision"
-    };
 
     function escapeHtml(str) {
       return String(str ?? "")
@@ -270,6 +250,22 @@
       return `${m}m ${s.toString().padStart(2, "0")}s`;
     }
 
+    function formatTimestamp(ts) {
+      if (!ts) return "--";
+      return new Date(ts * 1000).toLocaleString("fr-FR", {
+        day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit"
+      });
+    }
+
+    function formatRelative(ts) {
+      if (!ts) return "";
+      const diff = Math.max(0, Math.floor(Date.now() / 1000 - ts));
+      if (diff < 60) return "À l'instant";
+      if (diff < 3600) return `il y a ${Math.floor(diff / 60)} min`;
+      if (diff < 86400) return `il y a ${Math.floor(diff / 3600)} h`;
+      return `il y a ${Math.floor(diff / 86400)} j`;
+    }
+
     function formatBytes(bytes) {
       if (!bytes) return "";
       if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} Ko`;
@@ -281,8 +277,8 @@
       ws = new WebSocket(`${proto}://${location.host}/ws`);
       ws.onopen = () => {
         const el = document.getElementById("ws-status");
-        el.textContent = "Mission Control : En ligne";
-        el.className = "text-xs px-2.5 py-1 rounded-full bg-emerald-950 text-emerald-400 border border-emerald-800";
+        el.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>Serveur : En ligne`;
+        el.className = "text-xs px-2.5 py-1 rounded-full bg-emerald-950/80 text-emerald-300 border border-emerald-800/80 flex items-center gap-1.5";
       };
       ws.onmessage = (e) => {
         state = JSON.parse(e.data);
@@ -290,26 +286,31 @@
       };
       ws.onclose = () => {
         const el = document.getElementById("ws-status");
-        el.textContent = "Mission Control : Reconnexion...";
-        el.className = "text-xs px-2.5 py-1 rounded-full bg-amber-950 text-amber-400 border border-amber-800";
+        el.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span>Reconnexion...`;
+        el.className = "text-xs px-2.5 py-1 rounded-full bg-amber-950/80 text-amber-300 border border-amber-800/80 flex items-center gap-1.5";
         setTimeout(connectWS, 2000);
       };
     }
     connectWS();
 
     function getActiveTask() {
-      if (selectedTaskId !== null) {
-        const found = state.tasks.find(t => t.id === selectedTaskId);
+      if (pinnedTaskId !== null) {
+        const found = state.tasks.find(t => t.id === pinnedTaskId);
         if (found) return found;
       }
       return state.tasks.find(t => t.status === "running")
-        || state.tasks.find(t => t.status === "review")
         || state.tasks[0]
         || null;
     }
 
     function selectTask(id) {
-      selectedTaskId = id;
+      pinnedTaskId = id;
+      render();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    function followLive() {
+      pinnedTaskId = null;
       render();
     }
 
@@ -328,9 +329,32 @@
       render();
     }
 
-    async function togglePause() {
-      await fetch("/api/system/pause", { method: "POST" });
+    function toggleAutoRotate() {
+      autoRotate = !autoRotate;
+      const mv = document.querySelector("#viewer-pane model-viewer");
+      if (mv) {
+        if (autoRotate) mv.setAttribute("auto-rotate", "");
+        else mv.removeAttribute("auto-rotate");
+      }
+      const btn = document.getElementById("rotate-btn");
+      btn.className = autoRotate
+        ? "px-2.5 py-1.5 rounded-lg bg-indigo-600/20 text-indigo-300 border border-indigo-500/50 transition"
+        : "px-2.5 py-1.5 rounded-lg bg-slate-950 text-slate-400 border border-slate-800 transition";
     }
+
+    function openLightbox(url) {
+      if (!url) return;
+      document.getElementById("lightbox-img").src = encodeURI(url);
+      document.getElementById("lightbox").classList.remove("hidden");
+    }
+
+    function closeLightbox() {
+      document.getElementById("lightbox").classList.add("hidden");
+    }
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeLightbox();
+    });
 
     async function copyBranch() {
       const active = getActiveTask();
@@ -344,209 +368,100 @@
       } catch (_) {}
     }
 
-    async function submitReview(decision) {
-      const active = getActiveTask();
-      if (!active) return;
-      const input = document.getElementById("review-feedback-input");
-      const feedback = input ? input.value.trim() : "";
-      await fetch(`/api/tasks/${active.id}/review`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ decision, feedback })
-      });
-      if (input) input.value = "";
-    }
-
     async function deleteTask(id, event) {
       event.stopPropagation();
       await fetch(`/api/tasks/${id}`, { method: "DELETE" });
-      if (selectedTaskId === id) selectedTaskId = null;
-    }
-
-    // --- Compositeur & Linter ---
-    function selectTaskType(type) {
-      composer.task_type = type;
-      renderComposer();
-    }
-
-    function togglePreset(key, val) {
-      composer[key] = composer[key] === val && key === "material" ? "" : val;
-      renderComposer();
-    }
-
-    function onPromptInput() {
-      renderLinter();
-      updateCompiledPreview();
-    }
-
-    function buildCompiledPrompt() {
-      const raw = (document.getElementById("task-prompt")?.value || "").trim();
-      const title = (document.getElementById("task-title")?.value || "").trim();
-      const t = composer.task_type;
-      const parts = [
-        `[TYPE: ${TASK_TYPE_LABELS[t]}] ${title || "Tâche Noctarium"}`,
-        `DESCRIPTION: ${raw || "(à préciser)"}`,
-      ];
-      if (t !== "godot_plugin") {
-        parts.push("DA NOCTARIUM: Dark Stylized Realism (fin XIXe - années 1950), usure crédible, zéro low-poly/cartoon/sci-fi.");
-        if (composer.material) parts.push(`MATIÈRE DOMINANTE: ${composer.material}.`);
-      }
-      if (t === "asset_3d_scene" || t === "asset_3d_only") {
-        parts.push("CONTRAINTES HUNYUAN3D 2.1: 1 objet entier centré 1:1, vue 3/4 plongeante, fond gris uni #E5E5E5, éclairage 360° neutre, zéro flamme/fumée/particule.");
-      }
-      if (t === "illustration_2d") {
-        parts.push("MODE [2D]: Illustration vue de face à plat sur parchemin ou fond adapté.");
-      }
-      if (t === "asset_3d_scene") {
-        parts.push(`GODOT TARGET: res://sandbox/ | Échelle: ${composer.scale} | Interaction: ${composer.interaction}.`);
-      } else if (t === "godot_plugin") {
-        parts.push("GODOT TARGET: res://addons/ (plugin indépendant, réutilisable, validé via godot --headless --check-only).");
-      }
-      return parts.join("\n");
-    }
-
-    function updateCompiledPreview() {
-      const el = document.getElementById("compiled-prompt-preview");
-      if (el) el.textContent = buildCompiledPrompt();
-    }
-
-    function renderLinter() {
-      const box = document.getElementById("prompt-linter");
-      const raw = document.getElementById("task-prompt")?.value || "";
-      if (composer.task_type === "godot_plugin" || composer.task_type === "illustration_2d" || !raw.trim()) {
-        box.classList.add("hidden");
-        box.innerHTML = "";
-        return;
-      }
-      const warnings = HUNYUAN_LINTER_RULES.filter(r => r.re.test(raw));
-      if (!warnings.length) {
-        box.classList.add("hidden");
-        box.innerHTML = "";
-        return;
-      }
-      box.classList.remove("hidden");
-      box.innerHTML = warnings.map(w => `
-        <div class="text-[11px] bg-amber-950/40 border border-amber-700/60 text-amber-200 px-2.5 py-1.5 rounded-lg">
-          ⚠️ ${escapeHtml(w.msg)}
-        </div>
-      `).join("");
-    }
-
-    function renderComposer() {
-      document.querySelectorAll(".type-chip").forEach(btn => {
-        const active = btn.dataset.type === composer.task_type;
-        btn.className = active
-          ? "type-chip px-2 py-1.5 rounded-lg border font-semibold transition bg-indigo-600 border-indigo-500 text-white"
-          : "type-chip px-2 py-1.5 rounded-lg border font-medium transition bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200";
-      });
-
-      const showMat = composer.task_type !== "godot_plugin";
-      const showGodot = composer.task_type === "asset_3d_scene";
-      document.getElementById("preset-materials-wrap").classList.toggle("hidden", !showMat);
-      document.getElementById("preset-godot-wrap").classList.toggle("hidden", !showGodot);
-
-      document.getElementById("preset-materials").innerHTML = MATERIALS.map(m => {
-        const active = composer.material === m;
-        return `<button type="button" onclick="togglePreset('material', '${escapeHtml(m)}')" class="px-2 py-1 rounded border transition ${active ? "bg-indigo-950 border-indigo-500 text-indigo-200" : "bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200"}">${escapeHtml(m)}</button>`;
-      }).join("");
-
-      document.getElementById("preset-scales").innerHTML = SCALES.map(s => {
-        const active = composer.scale === s;
-        return `<button type="button" onclick="togglePreset('scale', '${escapeHtml(s)}')" class="px-2 py-1 rounded border transition ${active ? "bg-indigo-950 border-indigo-500 text-indigo-200" : "bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200"}">${escapeHtml(s)}</button>`;
-      }).join("");
-
-      document.getElementById("preset-interactions").innerHTML = INTERACTIONS.map(i => {
-        const active = composer.interaction === i;
-        return `<button type="button" onclick="togglePreset('interaction', '${escapeHtml(i)}')" class="px-2 py-1 rounded border transition ${active ? "bg-indigo-950 border-indigo-500 text-indigo-200" : "bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200"}">${escapeHtml(i)}</button>`;
-      }).join("");
-
-      renderLinter();
-      updateCompiledPreview();
-    }
-
-    async function addTask(e) {
-      e.preventDefault();
-      const titleEl = document.getElementById("task-title");
-      const promptEl = document.getElementById("task-prompt");
-      const payload = {
-        title: titleEl.value.trim(),
-        task_type: composer.task_type,
-        raw_prompt: promptEl.value.trim(),
-        prompt: buildCompiledPrompt(),
-        meta: {
-          material: composer.material,
-          scale: composer.scale,
-          interaction: composer.interaction
-        }
-      };
-      const res = await fetch("/api/tasks", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
-      });
-      if (res.ok) {
-        const data = await res.json();
-        selectedTaskId = data.id;
-      }
-      e.target.reset();
-      composer.material = "";
-      renderComposer();
+      if (pinnedTaskId === id) pinnedTaskId = null;
     }
 
     function renderAgentPill() {
       const el = document.getElementById("agent-status");
+      const comfyEl = document.getElementById("comfyui-status");
       const a = state.agent || {};
-      const age = a.last_seen ? Math.round(Date.now() / 1000 - a.last_seen) : null;
-      const online = a.last_seen > 0 && age < 30;
+      const age = a.last_seen ? Math.max(0, Math.round(Date.now() / 1000 - a.last_seen)) : null;
+      const online = a.last_seen > 0 && age < 60;
+      el.title = a.gpu ? `GPU : ${a.gpu}` : "";
+
       if (!online) {
-        el.textContent = "PC GPU : Hors ligne";
-        el.className = "text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-400 border border-slate-700";
-      } else if (a.status === "busy") {
-        el.textContent = `PC GPU : Actif (${age}s)`;
-        el.className = "text-xs px-2.5 py-1 rounded-full bg-indigo-950 text-indigo-300 border border-indigo-700 animate-pulse";
+        el.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-slate-500"></span>PC GPU : Hors ligne`;
+        el.className = "text-xs px-2.5 py-1 rounded-full bg-slate-800/90 text-slate-400 border border-slate-700 flex items-center gap-1.5";
+        comfyEl.classList.add("hidden");
+        return;
+      }
+
+      if (a.status === "busy") {
+        el.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-ping"></span>PC GPU : Actif (${age}s)`;
+        el.className = "text-xs px-2.5 py-1 rounded-full bg-indigo-950/90 text-indigo-300 border border-indigo-600/70 flex items-center gap-1.5";
       } else {
-        el.textContent = `PC GPU : En ligne (${age}s)`;
-        el.className = "text-xs px-2.5 py-1 rounded-full bg-cyan-950 text-cyan-300 border border-cyan-800";
+        el.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-cyan-400"></span>PC GPU : En ligne (${age}s)`;
+        el.className = "text-xs px-2.5 py-1 rounded-full bg-cyan-950/80 text-cyan-300 border border-cyan-800/80 flex items-center gap-1.5";
+      }
+
+      if (a.comfyui && a.comfyui !== "unknown") {
+        comfyEl.classList.remove("hidden");
+        if (a.comfyui === "running") {
+          comfyEl.textContent = "ComfyUI : Actif";
+          comfyEl.className = "text-xs px-2.5 py-1 rounded-full bg-emerald-950/80 text-emerald-300 border border-emerald-800/80";
+        } else {
+          comfyEl.textContent = "ComfyUI : Veille";
+          comfyEl.className = "text-xs px-2.5 py-1 rounded-full bg-slate-800/90 text-slate-400 border border-slate-700";
+        }
+      } else {
+        comfyEl.classList.add("hidden");
       }
     }
 
-    function render() {
-      // Pause button
-      const btn = document.getElementById("pause-btn");
-      btn.textContent = state.paused ? "Reprendre (En pause)" : "Pause / Kill Switch";
-      btn.className = state.paused
-        ? "px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-500 transition"
-        : "px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-amber-600 hover:bg-amber-500 transition";
+    function formatDetailsText(active) {
+      const lines = [
+        `Tâche      : #${active.id} — ${active.title}`,
+        `Type       : ${TASK_TYPE_LABELS[active.task_type] || active.task_type}`,
+        `Statut     : ${active.status}`,
+        `Branche    : ${active.branch || "--"}`,
+        `Démarré    : ${formatTimestamp(active.created_at)}`,
+        `Terminé    : ${formatTimestamp(active.finished_at)}`,
+      ];
+      if (active.summary) lines.push(`Résumé     : ${active.summary}`);
+      if (active.glb_size_bytes) lines.push(`Taille GLB : ${formatBytes(active.glb_size_bytes)}`);
+      const meta = active.meta || {};
+      const metaKeys = Object.keys(meta).filter(k => meta[k] !== "" && meta[k] !== null && meta[k] !== undefined);
+      if (metaKeys.length) {
+        lines.push("", "--- Paramètres ---");
+        for (const k of metaKeys) lines.push(`${k.padEnd(11, " ")}: ${meta[k]}`);
+      }
+      if (active.plan) lines.push("", "--- Notes / Plan ---", active.plan);
+      return lines.join("\n");
+    }
 
+    function render() {
       renderAgentPill();
 
       // KPIs
-      document.getElementById("kpi-pending").textContent = state.tasks.filter(t => t.status === "pending").length;
+      document.getElementById("kpi-total").textContent = state.tasks.length;
       document.getElementById("kpi-running").textContent = state.tasks.filter(t => t.status === "running").length;
-      document.getElementById("kpi-review").textContent = state.tasks.filter(t => t.status === "review").length;
-      document.getElementById("kpi-approved").textContent = state.tasks.filter(t => t.status === "approved").length;
+      document.getElementById("kpi-done").textContent = state.tasks.filter(t => ["done", "approved", "review"].includes(t.status)).length;
+      document.getElementById("kpi-error").textContent = state.tasks.filter(t => t.status === "error").length;
 
       const latestFinished = state.tasks.find(t => t.summary);
       if (latestFinished) {
-        document.getElementById("last-summary").textContent = `Dernière MAJ (#${latestFinished.id}) : ${latestFinished.summary}`;
+        document.getElementById("last-summary").textContent = `Dernier flux (#${latestFinished.id}) : ${latestFinished.summary}`;
       }
 
       const active = getActiveTask();
+      const statusPill = document.getElementById("active-status-pill");
       const titleEl = document.getElementById("active-task-title");
       const typeEl = document.getElementById("active-task-type");
-      const revEl = document.getElementById("active-task-rev");
       const branchEl = document.getElementById("active-task-branch");
+      const followBtn = document.getElementById("follow-live-btn");
+
+      followBtn.classList.toggle("hidden", pinnedTaskId === null);
 
       if (active) {
+        statusPill.textContent = active.status;
+        statusPill.className = `text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${STATUS_BADGE[active.status] || STATUS_BADGE.pending}`;
+        statusPill.classList.remove("hidden");
         titleEl.textContent = `#${active.id} — ${active.title}`;
-        typeEl.textContent = TASK_TYPE_LABELS[active.task_type] || active.task_type || "3D + Scène";
+        typeEl.textContent = TASK_TYPE_LABELS[active.task_type] || active.task_type || "Flux";
         typeEl.classList.remove("hidden");
-        if ((active.revision || 1) > 1) {
-          revEl.textContent = `Rev #${active.revision}`;
-          revEl.classList.remove("hidden");
-        } else {
-          revEl.classList.add("hidden");
-        }
         if (active.branch) {
           branchEl.textContent = `⎇ ${active.branch}`;
           branchEl.classList.remove("hidden");
@@ -554,13 +469,13 @@
           branchEl.classList.add("hidden");
         }
       } else {
-        titleEl.textContent = "Aucune tâche active";
+        statusPill.classList.add("hidden");
+        titleEl.textContent = "Aucune activité récente";
         typeEl.classList.add("hidden");
-        revEl.classList.add("hidden");
         branchEl.classList.add("hidden");
       }
 
-      // Pipeline steps & progress
+      // Connected 5-step visual stepper
       const steps = state.pipeline_steps || [];
       let activeTotalCount = 0;
       let doneCount = 0;
@@ -569,6 +484,7 @@
 
       const mapEl = document.getElementById("pipeline-map");
       mapEl.innerHTML = steps.map(step => {
+        const meta = STEP_META[step] || { label: step, icon: "" };
         const info = active?.steps?.[step];
         const st = info?.status || "pending";
         if (st !== "skipped") activeTotalCount++;
@@ -581,36 +497,39 @@
           totalDuration += Math.max(0, Date.now() / 1000 - info.start);
         }
 
-        let style = "bg-slate-950 border-slate-800 text-slate-500";
-        let badge = "○";
-        let timerHtml = `<span class="text-base font-mono mt-2">--:--</span>`;
+        let cardCls = "bg-slate-950/70 border-slate-800/80 text-slate-500";
+        let nodeCls = "bg-slate-900 border-slate-700 text-slate-500";
+        let timeHtml = `<span class="text-xs font-mono text-slate-500">--:--</span>`;
+
         if (st === "running") {
-          style = "bg-indigo-950/60 border-indigo-500 text-indigo-200 ring-1 ring-indigo-500/40";
-          badge = "●";
-          timerHtml = `<span class="text-base font-mono mt-2" data-live-start="${info.start}">${formatTime(Date.now() / 1000 - info.start)}</span>`;
+          cardCls = "bg-indigo-950/40 border-indigo-500/70 text-indigo-200 shadow-md shadow-indigo-950/40";
+          nodeCls = "bg-indigo-600 border-indigo-400 text-white ring-4 ring-indigo-500/20";
+          timeHtml = `<span class="text-xs font-mono text-indigo-300 font-semibold" data-live-start="${info.start}">${formatTime(Date.now() / 1000 - info.start)}</span>`;
         } else if (st === "done") {
-          style = "bg-emerald-950/40 border-emerald-700/70 text-emerald-300";
-          badge = "✓";
-          timerHtml = `<span class="text-base font-mono mt-2">${formatTime(info.duration)}</span>`;
+          cardCls = "bg-emerald-950/25 border-emerald-700/50 text-emerald-200";
+          nodeCls = "bg-emerald-600/20 border-emerald-500/70 text-emerald-300";
+          timeHtml = `<span class="text-xs font-mono text-emerald-300">${formatTime(info.duration)}</span>`;
         } else if (st === "error") {
-          style = "bg-rose-950/50 border-rose-600 text-rose-300";
-          badge = "✕";
-          timerHtml = `<span class="text-base font-mono mt-2">${formatTime(info.duration)}</span>`;
+          cardCls = "bg-rose-950/35 border-rose-600/70 text-rose-200";
+          nodeCls = "bg-rose-600/20 border-rose-500 text-rose-300";
+          timeHtml = `<span class="text-xs font-mono text-rose-300">${formatTime(info.duration)}</span>`;
         } else if (st === "skipped") {
-          style = "bg-slate-950/40 border-slate-800/60 border-dashed text-slate-600";
-          badge = "–";
-          timerHtml = `<span class="text-xs font-mono mt-2">Ignoré</span>`;
+          cardCls = "bg-slate-950/30 border-slate-800/40 border-dashed text-slate-600 opacity-60";
+          nodeCls = "bg-slate-900/60 border-slate-800 text-slate-600";
+          timeHtml = `<span class="text-[11px] font-mono">Ignoré</span>`;
         }
 
-        const noteHtml = info?.note ? `<span class="text-[10px] opacity-80 truncate mt-1">${escapeHtml(info.note)}</span>` : "";
+        const noteHtml = info?.note ? `<p class="text-[10px] opacity-80 truncate mt-1">${escapeHtml(info.note)}</p>` : "";
         return `
-          <div class="p-3 rounded-lg border ${style} flex flex-col justify-between">
-            <div class="flex items-center justify-between gap-1">
-              <span class="text-xs font-semibold truncate">${STEP_LABELS[step] || step}</span>
-              <span class="text-xs">${badge}</span>
+          <div class="p-2.5 rounded-xl border ${cardCls} flex items-center gap-2.5 transition">
+            <div class="w-8 h-8 rounded-full border ${nodeCls} flex items-center justify-center shrink-0">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${meta.icon}</svg>
             </div>
-            ${timerHtml}
-            ${noteHtml}
+            <div class="min-w-0 flex-1">
+              <div class="text-xs font-semibold truncate">${meta.label}</div>
+              <div>${timeHtml}</div>
+              ${noteHtml}
+            </div>
           </div>`;
       }).join("");
 
@@ -618,26 +537,180 @@
       document.getElementById("pipeline-progress").style.width = `${pct}%`;
       const totalEl = document.getElementById("total-timer");
       totalEl.textContent = active ? formatTime(totalDuration) : "--:--";
-      totalEl.dataset.running = hasRunning ? "1" : "0";
 
-      // Human-in-the-Loop banner
-      document.getElementById("review-banner").classList.toggle("hidden", active?.status !== "review");
-      const fbEl = document.getElementById("feedback-note");
-      if (active?.review_feedback) {
-        fbEl.textContent = `Dernier retour humain : "${active.review_feedback}"`;
-        fbEl.classList.remove("hidden");
+      // Stage Viewport: Godot Check vs 2D -> 3D Studio
+      const isGodotCheck = active?.task_type === "godot_check";
+      const compGrid = document.getElementById("comparator-grid");
+      const godotCard = document.getElementById("godot-stage-card");
+      const viewControls = document.getElementById("view-controls");
+      const rotateBtn = document.getElementById("rotate-btn");
+      const dlBtn = document.getElementById("glb-download");
+
+      if (isGodotCheck) {
+        compGrid.classList.add("hidden");
+        godotCard.classList.remove("hidden");
+        viewControls.classList.add("hidden");
+        rotateBtn.classList.add("hidden");
+        dlBtn.classList.add("hidden");
+
+        const hs = (active.headless_status || (active.status === "running" ? "RUNNING" : "INFO")).toUpperCase();
+        const isPass = hs === "PASS";
+        const isFail = hs === "FAIL";
+        const badgeCls = isPass
+          ? "bg-emerald-950 text-emerald-300 border-emerald-600/60"
+          : isFail
+            ? "bg-rose-950 text-rose-300 border-rose-600/60"
+            : "bg-indigo-950 text-indigo-300 border-indigo-600/60";
+        const iconColor = isPass ? "text-emerald-400" : isFail ? "text-rose-400" : "text-indigo-400";
+        godotCard.innerHTML = `
+          <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-800/80">
+            <div class="flex items-center gap-3">
+              <div class="w-11 h-11 rounded-xl bg-slate-900 border border-slate-700 flex items-center justify-center ${iconColor}">
+                <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                  ${isPass ? `<path d="M9 12l2 2 4-4"/>` : isFail ? `<path d="M15 9l-6 6M9 9l6 6"/>` : `<circle cx="12" cy="12" r="3"/>`}
+                </svg>
+              </div>
+              <div>
+                <div class="text-sm font-bold text-slate-100">Vérification Godot Headless</div>
+                <div class="text-xs text-slate-400">${escapeHtml(active.summary || "Analyse statique GDScript & garde-fous")}</div>
+              </div>
+            </div>
+            <span class="text-xs font-bold px-3 py-1 rounded-full border ${badgeCls}">${escapeHtml(hs)}</span>
+          </div>
+          <pre class="flex-1 text-xs text-slate-300 bg-slate-900/60 p-3.5 rounded-xl border border-slate-800/80 overflow-y-auto font-mono whitespace-pre-wrap leading-relaxed">${escapeHtml(active.headless_log || "En attente des logs Godot...")}</pre>
+        `;
       } else {
-        fbEl.classList.add("hidden");
+        compGrid.classList.remove("hidden");
+        godotCard.classList.add("hidden");
+        viewControls.classList.remove("hidden");
+
+        ["split", "3d", "2d"].forEach(m => {
+          const b = document.getElementById(`view-${m}`);
+          b.className = viewMode === m
+            ? "px-2.5 py-1 rounded-md bg-indigo-600 text-white font-medium transition"
+            : "px-2.5 py-1 rounded-md text-slate-400 hover:text-slate-200 transition";
+        });
+
+        const imgPane = document.getElementById("image-pane");
+        const viewerPane = document.getElementById("viewer-pane");
+        compGrid.className = viewMode === "split"
+          ? "grid grid-cols-1 md:grid-cols-2 gap-4 h-[380px] lg:h-[440px]"
+          : "grid grid-cols-1 gap-4 h-[380px] lg:h-[440px]";
+        imgPane.classList.toggle("hidden", viewMode === "3d");
+        viewerPane.classList.toggle("hidden", viewMode === "2d");
+
+        if (active?.glb_url) {
+          dlBtn.href = encodeURI(active.glb_url);
+          dlBtn.classList.remove("hidden");
+          rotateBtn.classList.remove("hidden");
+          rotateBtn.className = autoRotate
+            ? "px-2.5 py-1.5 rounded-lg bg-indigo-600/20 text-indigo-300 border border-indigo-500/50 transition"
+            : "px-2.5 py-1.5 rounded-lg bg-slate-950 text-slate-400 border border-slate-800 transition";
+        } else {
+          dlBtn.classList.add("hidden");
+          rotateBtn.classList.add("hidden");
+        }
+
+        const nextImg = active?.image_url || "";
+        if (nextImg !== currentImageUrl) {
+          currentImageUrl = nextImg;
+          if (nextImg) {
+            imgPane.innerHTML = `
+              <span class="absolute top-3 left-3 z-10 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-950/85 text-cyan-300 border border-slate-700/80 backdrop-blur">2D Source</span>
+              <button onclick="openLightbox('${escapeHtml(nextImg)}')" class="absolute top-3 right-3 z-10 text-[11px] px-2.5 py-0.5 rounded-full bg-slate-950/85 hover:bg-slate-800 text-slate-200 border border-slate-700/80 opacity-0 group-hover:opacity-100 transition">Agrandir</button>
+              <img onclick="openLightbox('${escapeHtml(nextImg)}')" src="${encodeURI(nextImg)}" alt="Aperçu 2D" class="cursor-zoom-in max-h-full max-w-full object-contain rounded-lg transition duration-300 group-hover:scale-[1.02]" />
+            `;
+          } else {
+            imgPane.innerHTML = `
+              <div class="flex flex-col items-center gap-2 text-slate-500">
+                <svg class="w-8 h-8 opacity-40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+                <span class="text-xs">Aucune image 2D reçue</span>
+              </div>`;
+          }
+        }
+
+        const nextGlb = active?.glb_url || "";
+        const comfyStep = active?.steps?.comfyui_3d;
+        const isGenerating3d = !nextGlb && comfyStep?.status === "running";
+        const genKey = isGenerating3d ? `${active.id}:${comfyStep.start}` : "";
+
+        if (nextGlb) {
+          currentGlbGeneratingKey = "";
+          if (nextGlb !== currentGlbUrl) {
+            currentGlbUrl = nextGlb;
+            const sizeTxt = active.glb_size_bytes ? ` · ${formatBytes(active.glb_size_bytes)}` : "";
+            viewerPane.innerHTML = `
+              <span class="absolute top-3 left-3 z-10 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-950/85 text-indigo-300 border border-slate-700/80 backdrop-blur">3D .GLB${sizeTxt}</span>
+              <model-viewer src="${encodeURI(nextGlb)}" ${autoRotate ? "auto-rotate" : ""} camera-controls shadow-intensity="1" exposure="1.05" class="w-full h-full"></model-viewer>
+            `;
+          }
+        } else if (isGenerating3d) {
+          currentGlbUrl = "";
+          if (genKey !== currentGlbGeneratingKey) {
+            currentGlbGeneratingKey = genKey;
+            viewerPane.innerHTML = `
+              <div class="flex flex-col items-center gap-3 text-center px-6">
+                <div class="relative w-16 h-16 flex items-center justify-center">
+                  <div class="absolute inset-0 rounded-full border-2 border-indigo-500/40 animate-pulse-ring"></div>
+                  <svg class="w-9 h-9 text-indigo-400 animate-spin-slow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+                    <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+                    <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
+                    <line x1="12" y1="22.08" x2="12" y2="12"/>
+                  </svg>
+                </div>
+                <div>
+                  <p class="text-sm font-semibold text-indigo-200">Synthèse 3D Hunyuan3D en cours...</p>
+                  <p class="text-xs text-slate-400 mt-0.5">${escapeHtml(comfyStep.note || "Shape + Paint ROCm")}</p>
+                  <p class="text-xs font-mono text-indigo-300 mt-1.5" data-live-start="${comfyStep.start}">${formatTime(Date.now() / 1000 - comfyStep.start)}</p>
+                </div>
+              </div>
+            `;
+          }
+        } else {
+          currentGlbGeneratingKey = "";
+          if (currentGlbUrl !== "__empty__") {
+            currentGlbUrl = "__empty__";
+            viewerPane.innerHTML = `
+              <div class="flex flex-col items-center gap-2 text-slate-500">
+                <svg class="w-8 h-8 opacity-40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+                <span class="text-xs">Aucun asset 3D (.glb) reçu</span>
+              </div>`;
+          }
+        }
       }
 
-      // Inspector tabs
-      ["plan", "prompt", "headless"].forEach(t => {
+      // Structured Metadata Strip
+      const metaStrip = document.getElementById("meta-strip");
+      if (active) {
+        const m = active.meta || {};
+        const chips = [
+          { k: "Type", v: TASK_TYPE_LABELS[active.task_type] || active.task_type || "--" },
+          { k: "Branche", v: active.branch || "--" },
+          { k: "Taille GLB", v: active.glb_size_bytes ? formatBytes(active.glb_size_bytes) : "--" },
+          { k: "Seed", v: m.seed !== undefined ? String(m.seed) : "--" },
+          { k: "Steps", v: m.steps !== undefined ? String(m.steps) : "--" },
+          { k: "Horodatage", v: formatTimestamp(active.created_at) },
+        ];
+        metaStrip.innerHTML = chips.map(c => `
+          <div class="bg-slate-950/80 border border-slate-800/80 rounded-lg px-2.5 py-1.5 min-w-0">
+            <div class="text-[10px] uppercase tracking-wider text-slate-500">${c.k}</div>
+            <div class="text-xs font-mono text-slate-200 truncate mt-0.5" title="${escapeHtml(c.v)}">${escapeHtml(c.v)}</div>
+          </div>
+        `).join("");
+      } else {
+        metaStrip.innerHTML = "";
+      }
+
+      // Inspector Tabs
+      ["headless", "details", "context"].forEach(t => {
         const b = document.getElementById(`tab-${t}`);
         const isOn = inspectorTab === t;
         b.className = isOn
-          ? "px-2.5 py-1 rounded-md font-semibold bg-indigo-600 text-white transition"
-          : "px-2.5 py-1 rounded-md font-semibold bg-slate-950 text-slate-400 hover:text-slate-200 transition";
+          ? "px-2.5 py-1 rounded-lg font-semibold bg-indigo-600 text-white transition flex items-center gap-1.5"
+          : "px-2.5 py-1 rounded-lg font-semibold bg-slate-900 text-slate-400 hover:text-slate-200 transition flex items-center gap-1.5";
       });
+
       const hBadge = document.getElementById("headless-badge");
       if (active?.headless_status) {
         const pass = active.headless_status.toUpperCase() === "PASS";
@@ -650,94 +723,79 @@
 
       const insp = document.getElementById("inspector-content");
       if (!active) {
-        insp.textContent = "En attente d'une tâche...";
-      } else if (inspectorTab === "plan") {
-        insp.textContent = active.plan || "En attente du plan de l'agent...";
-      } else if (inspectorTab === "prompt") {
-        insp.textContent = active.prompt || active.raw_prompt || "Aucun prompt.";
+        insp.textContent = "En attente d'activité...";
+      } else if (inspectorTab === "headless") {
+        insp.textContent = active.headless_log || (active.headless_status ? `Statut : ${active.headless_status}` : "Aucun log Godot headless pour cette entrée.");
+      } else if (inspectorTab === "details") {
+        insp.textContent = formatDetailsText(active);
       } else {
-        insp.textContent = active.headless_log || (active.headless_status ? `Statut : ${active.headless_status}` : "Aucun log Godot headless pour cette tâche.");
+        insp.textContent = active.raw_prompt || active.prompt || "Aucun contexte de prompt enregistré.";
       }
 
-      // Comparateur 2D -> 3D
-      ["split", "3d", "2d"].forEach(m => {
-        const b = document.getElementById(`view-${m}`);
-        b.className = viewMode === m
-          ? "px-2.5 py-1 rounded-md bg-indigo-600 text-white font-medium"
-          : "px-2.5 py-1 rounded-md bg-slate-950 text-slate-400 hover:text-slate-200";
-      });
-      const grid = document.getElementById("comparator-grid");
-      const imgPane = document.getElementById("image-pane");
-      const viewerPane = document.getElementById("viewer-pane");
-      grid.className = viewMode === "split" ? "grid grid-cols-1 md:grid-cols-2 gap-3 h-72" : "grid grid-cols-1 gap-3 h-72";
-      imgPane.classList.toggle("hidden", viewMode === "3d");
-      viewerPane.classList.toggle("hidden", viewMode === "2d");
-
-      const sizeBadge = document.getElementById("glb-size-badge");
-      const dlBtn = document.getElementById("glb-download");
-      if (active?.glb_size_bytes) {
-        sizeBadge.textContent = formatBytes(active.glb_size_bytes);
-        sizeBadge.classList.remove("hidden");
-      } else {
-        sizeBadge.classList.add("hidden");
-      }
-      if (active?.glb_url) {
-        dlBtn.href = encodeURI(active.glb_url);
-        dlBtn.classList.remove("hidden");
-      } else {
-        dlBtn.classList.add("hidden");
-      }
-
-      const nextImg = active?.image_url || "";
-      if (nextImg !== currentImageUrl) {
-        currentImageUrl = nextImg;
-        imgPane.innerHTML = nextImg
-          ? `<img src="${encodeURI(nextImg)}" alt="Aperçu 2D" class="max-h-full max-w-full object-contain rounded" />`
-          : "Aucune image 2D générée.";
-      }
-
-      const nextGlb = active?.glb_url || "";
-      if (nextGlb !== currentGlbUrl) {
-        currentGlbUrl = nextGlb;
-        viewerPane.innerHTML = nextGlb
-          ? `<model-viewer src="${encodeURI(nextGlb)}" auto-rotate camera-controls shadow-intensity="1" class="w-full h-full"></model-viewer>`
-          : "Aucun asset 3D (.glb) généré.";
-      }
-
-      // Historique & filtres
+      // Visual Thumbnail Gallery
       document.querySelectorAll(".filter-btn").forEach(b => {
         const on = b.dataset.filter === taskFilter;
         b.className = on
-          ? "filter-btn px-2 py-1 rounded bg-indigo-600 text-white"
-          : "filter-btn px-2 py-1 rounded bg-slate-950 text-slate-400 hover:text-slate-200";
+          ? "filter-btn px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-medium transition"
+          : "filter-btn px-2.5 py-1 rounded-lg bg-slate-950 text-slate-400 hover:text-slate-200 transition";
       });
 
       const filtered = state.tasks.filter(t => {
-        if (taskFilter === "active") return t.status === "pending" || t.status === "running";
-        if (taskFilter === "review") return t.status === "review";
-        if (taskFilter === "done") return t.status === "approved" || t.status === "error";
+        if (taskFilter === "running") return t.status === "running";
+        if (taskFilter === "done") return ["done", "approved", "review"].includes(t.status);
+        if (taskFilter === "error") return t.status === "error";
         return true;
       });
+      document.getElementById("gallery-count").textContent = filtered.length;
 
-      const listEl = document.getElementById("task-list");
-      listEl.innerHTML = filtered.length ? filtered.map(t => {
+      const galleryEl = document.getElementById("task-gallery");
+      galleryEl.innerHTML = filtered.length ? filtered.map(t => {
         const isSel = active && t.id === active.id;
         const badgeCls = STATUS_BADGE[t.status] || STATUS_BADGE.pending;
+        let thumbHtml = "";
+        if (t.image_url) {
+          thumbHtml = `<img src="${encodeURI(t.image_url)}" alt="${escapeHtml(t.title)}" class="w-full h-full object-contain p-2 transition duration-300 group-hover:scale-105" />`;
+        } else if (t.task_type === "godot_check") {
+          const hs = (t.headless_status || "").toUpperCase();
+          const clr = hs === "PASS" ? "text-emerald-400" : hs === "FAIL" ? "text-rose-400" : "text-indigo-400";
+          thumbHtml = `
+            <div class="flex flex-col items-center gap-1.5 ${clr}">
+              <svg class="w-10 h-10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>
+              <span class="text-[11px] font-mono font-bold">${escapeHtml(hs || "GODOT")}</span>
+            </div>`;
+        } else {
+          thumbHtml = `
+            <div class="flex flex-col items-center gap-1.5 text-slate-500">
+              <svg class="w-10 h-10 opacity-60" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+              <span class="text-[11px]">${escapeHtml(TASK_TYPE_LABELS[t.task_type] || "Flux")}</span>
+            </div>`;
+        }
+
+        const glbBadge = t.glb_url
+          ? `<span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-indigo-950/90 text-indigo-200 border border-indigo-700/70">3D${t.glb_size_bytes ? " · " + formatBytes(t.glb_size_bytes) : ""}</span>`
+          : "";
+        const godotBadge = t.headless_status
+          ? `<span class="text-[10px] font-mono px-1.5 py-0.5 rounded ${t.headless_status.toUpperCase() === "PASS" ? "bg-emerald-950/90 text-emerald-300 border border-emerald-700/70" : "bg-rose-950/90 text-rose-300 border border-rose-700/70"}">${escapeHtml(t.headless_status.toUpperCase())}</span>`
+          : "";
+
         return `
-          <div onclick="selectTask(${t.id})" class="cursor-pointer flex items-center justify-between gap-2 bg-slate-950 border ${isSel ? "border-indigo-500 ring-1 ring-indigo-500/30" : "border-slate-800 hover:border-slate-700"} px-3 py-2.5 rounded-lg text-sm transition">
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-2">
-                <span class="font-semibold text-slate-200 truncate">#${t.id} ${escapeHtml(t.title)}</span>
-                <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-900 text-slate-400 border border-slate-800 shrink-0">${escapeHtml(TASK_TYPE_LABELS[t.task_type] || t.task_type || "3D + Scène")}</span>
-              </div>
-              <p class="text-xs text-slate-500 truncate mt-0.5">${escapeHtml(t.summary || t.raw_prompt || t.prompt)}</p>
+          <div onclick="selectTask(${t.id})" class="group cursor-pointer rounded-xl bg-slate-950/90 border ${isSel ? "border-indigo-500 ring-2 ring-indigo-500/30" : "border-slate-800/90 hover:border-slate-600"} overflow-hidden flex flex-col transition shadow-md shadow-black/30">
+            <div class="relative aspect-[16/10] studio-grid flex items-center justify-center overflow-hidden border-b border-slate-800/80">
+              ${thumbHtml}
+              <span class="absolute top-2 left-2 text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-950/85 text-slate-300 border border-slate-700/80">#${t.id}</span>
+              <span class="absolute top-2 right-2 text-[10px] font-semibold px-2 py-0.5 rounded-full border ${badgeCls}">${escapeHtml(t.status)}</span>
+              <div class="absolute bottom-2 left-2 flex items-center gap-1">${glbBadge}${godotBadge}</div>
+              <button onclick="deleteTask(${t.id}, event)" class="absolute bottom-2 right-2 opacity-0 group-hover:opacity-100 w-6 h-6 rounded-md bg-slate-950/90 hover:bg-rose-950 text-slate-400 hover:text-rose-300 border border-slate-700 text-xs flex items-center justify-center transition" title="Supprimer">✕</button>
             </div>
-            <div class="flex items-center gap-2 shrink-0">
-              <span class="text-[11px] px-2 py-0.5 rounded border ${badgeCls}">${escapeHtml(t.status)}</span>
-              <button onclick="deleteTask(${t.id}, event)" class="text-slate-500 hover:text-rose-400 text-xs px-1.5 py-0.5 rounded" title="Supprimer">✕</button>
+            <div class="p-3 space-y-1 flex-1 flex flex-col justify-between">
+              <div class="font-semibold text-sm text-slate-100 truncate">${escapeHtml(t.title)}</div>
+              <div class="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+                <span class="truncate">${escapeHtml(TASK_TYPE_LABELS[t.task_type] || t.task_type || "Flux")}</span>
+                <span class="font-mono shrink-0">${formatRelative(t.created_at)}</span>
+              </div>
             </div>
           </div>`;
-      }).join("") : `<p class="text-xs text-slate-500 text-center py-8">Aucune tâche dans cette vue.</p>`;
+      }).join("") : `<div class="col-span-full text-xs text-slate-500 text-center py-10">Aucune entrée dans cette vue.</div>`;
     }
 
     function tickLiveTimers() {
@@ -749,7 +807,6 @@
       renderAgentPill();
     }
 
-    renderComposer();
     setInterval(tickLiveTimers, 1000);
   </script>
 </body>

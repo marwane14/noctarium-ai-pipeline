@@ -1,58 +1,40 @@
 ---
 name: noctarium-pipeline-runner
 description: >-
-  Orchestre de bout en bout une tâche piochée depuis Mission Control
-  (heartbeat PC GPU, branche feat/*, génération 2D, conversion 3D Hunyuan3D via MCP ComfyUI,
-  scène/plugin Godot dans sandbox/ ou addons/, garde-fous headless et soumission en review humaine).
+  Orchestre de bout en bout une tâche Noctarium avec télémétrie passive vers
+  Mission Control (branche feat/*, génération 2D, conversion 3D Hunyuan3D via MCP ComfyUI,
+  scène/plugin Godot dans sandbox/ ou addons/, et garde-fous headless).
 ---
 
-# Pipeline Runner — Mission Control
+# Pipeline Runner — Noctarium (Mode Observateur)
 
-Ce skill connecte l'agent local (PC GPU) au tableau de bord **Mission Control** (`$MISSION_CONTROL_URL`).
+Mission Control (`http://192.168.10.11:8085`) fonctionne en **observateur temps réel passif** : il suit automatiquement l'activité du PC GPU sans jamais imposer de prompt ni bloquer le flux.
 
-## Variables & Outils
-- Client Mission Control : `$PIPELINE_DIR/scripts/mc_client.py`
-- Garde-fous Godot : `$PIPELINE_DIR/scripts/godot_check.sh`
-- Projet Godot cible : `$GODOT_PROJECT_DIR`
+## Chemins & Outils
+- Client Mission Control (optionnel pour runs multi-étapes) : `/home/marwane/Documents/noctarium-ai-pipeline/scripts/mc_client.py`
+- Garde-fous Godot : `/home/marwane/Documents/noctarium-ai-pipeline/scripts/godot_check.sh`
+- Projet Godot cible : `/home/marwane/noctarium`
 - Serveur MCP 3D : `noctarium-comfyui` (`generate_3d_asset`, `check_comfyui_status`)
 
-## Procédure obligatoire en 6 étapes
+## Télémétrie automatique
+- `noctarium-comfyui` envoie automatiquement le heartbeat PC GPU/ComfyUI et crée/met à jour le flux dans Mission Control à chaque appel à `generate_3d_asset` (image 2D, progression, `.glb`, durée, branche).
+- `godot_check.sh` remonte automatiquement le résultat `PASS`/`FAIL` et les logs headless vers Mission Control (non-bloquant si le serveur est injoignable).
 
-### Étape 0 — Pioche & Heartbeat
-1. Envoyer un heartbeat : `python3 "$PIPELINE_DIR/scripts/mc_client.py" heartbeat --status busy`
-2. Piocher la prochaine tâche : `python3 "$PIPELINE_DIR/scripts/mc_client.py" next`
-3. Si `task` est `null` (file vide ou pause), repasser en `--status idle` et s'arrêter.
-4. Lire `task.id`, `task.task_type`, `task.prompt`, `task.revision` et `task.review_feedback`.
-
-### Étape 1 — Planification & Branche Git (`plan`)
-1. `mc_client.py step <id> plan start`
-2. Vérifier `git -C "$GODOT_PROJECT_DIR" status -s` (ne jamais écraser du travail non commité sur `main`) et basculer sur `feat/<slug>`.
-3. Envoyer le plan et la branche : `mc_client.py plan <id> --branch "feat/<slug>" --plan "..."`
-4. `mc_client.py step <id> plan end`
-
-### Étape 2 — Image 2D (`image_2d`) *(sauf `godot_plugin`)*
-1. `mc_client.py step <id> image_2d start`
-2. Générer l'image 2D conforme au cahier des charges (et intégrer `task.review_feedback` si `revision > 1`).
-3. Uploader l'image : `mc_client.py upload-image <id> /chemin/vers/image.png`
-4. `mc_client.py step <id> image_2d end`
-
-### Étape 3 — 3D ComfyUI (`comfyui_3d`) *(sauf `godot_plugin` et `illustration_2d`)*
-1. `mc_client.py step <id> comfyui_3d start`
-2. Appeler l'outil MCP `noctarium-comfyui / generate_3d_asset` avec `output_dir="$GODOT_PROJECT_DIR/sandbox/<slug>"` et `task_id=<id>`.
-3. `mc_client.py step <id> comfyui_3d end`
-
-### Étape 4 — Scène / Code Godot (`godot_code`) *(sauf `asset_3d_only` et `illustration_2d`)*
-1. `mc_client.py step <id> godot_code start`
-2. Créer les scènes/scripts typés Godot 4 dans `res://sandbox/<slug>/` ou `res://addons/<slug>/` (zéro couplage aux singletons du jeu hôte).
-3. `mc_client.py step <id> godot_code end`
-
-### Étape 5 — Garde-fous & Test Headless (`headless_test`) *(sauf `asset_3d_only` et `illustration_2d`)*
-1. `mc_client.py step <id> headless_test start`
-2. Exécuter `"$PIPELINE_DIR/scripts/godot_check.sh" "$GODOT_PROJECT_DIR" --enforce-branch > /tmp/mc_headless_<id>.log 2>&1`
-3. Si échec persistant après 1 tentative de correction : marquer `headless_test error`, `finish --status error --headless-status FAIL`, repasser `idle` et stopper.
-4. Sinon : `mc_client.py step <id> headless_test end`
-
-### Étape 6 — Clôture Human-in-the-Loop (`review`)
-1. `mc_client.py finish <id> --summary "<résumé en 1 phrase>" --status review --headless-status PASS --headless-log-file /tmp/mc_headless_<id>.log`
-2. `mc_client.py heartbeat --status idle`
-3. **Ne jamais merger dans `main`** : rendre la main à l'humain pour validation dans Mission Control.
+## Procédure pour un run multi-étapes complet (optionnel)
+1. **Démarrer le suivi** (si vous voulez regrouper plusieurs étapes sous un même ID) :
+   ```bash
+   python3 /home/marwane/Documents/noctarium-ai-pipeline/scripts/mc_client.py start --title "<titre>" --type asset_3d_scene --branch "feat/<slug>"
+   ```
+2. **Branche Git** : vérifier `git -C /home/marwane/noctarium status -s` et travailler sur `feat/<slug>` (ne jamais écraser `main`).
+3. **Image 2D** : appliquer `noctarium-prompt-engineer-2d3d` puis générer l'image.
+4. **3D ComfyUI** : appeler `noctarium-comfyui / generate_3d_asset` (passer `task_id` si un run a été ouvert à l'étape 1, sinon un flux est créé automatiquement).
+5. **Scène / Code Godot** : créer les scènes/scripts strictement typés Godot 4.7 (`untyped_declaration=2`) dans `res://sandbox/<slug>/` ou `res://addons/<slug>/` (zéro couplage aux autoloads du jeu hôte).
+6. **Garde-fous Headless** :
+   ```bash
+   /home/marwane/Documents/noctarium-ai-pipeline/scripts/godot_check.sh /home/marwane/noctarium --enforce-branch [--task-id <id>]
+   ```
+7. **Clôture** (si un run a été ouvert à l'étape 1) :
+   ```bash
+   python3 /home/marwane/Documents/noctarium-ai-pipeline/scripts/mc_client.py finish <id> --summary "<résumé en 1 phrase>" --status done --headless-status PASS
+   ```
+   Ne jamais merger dans `main` sans validation de l'utilisateur.
