@@ -10,6 +10,7 @@ Observes:
 """
 
 import base64
+import hashlib
 import json
 import mimetypes
 import os
@@ -649,6 +650,198 @@ def _poll_noctarium_glbs(state: Dict[str, Any]) -> None:
             _pending_glbs[rel] = (size, mtime, 1)
 
 
+# --- Galerie des assets : rendu Blender + stats de chaque .glb du jeu -------------------
+
+GALLERY_ENABLED = os.getenv("GALLERY_ENABLED", "1") != "0"
+GALLERY_INTERVAL = max(5, int(os.getenv("GALLERY_INTERVAL", "20")))
+GALLERY_RENDER_SIZE = max(128, int(os.getenv("GALLERY_RENDER_SIZE", "512")))
+GALLERY_UPLOAD_GLB = os.getenv("GALLERY_UPLOAD_GLB", "1") != "0"
+BLENDER_BIN = os.getenv("BLENDER_BIN", "blender")
+RENDER_SCRIPT = Path(__file__).resolve().parent / "render_glb.py"
+GALLERY_WORK_DIR = STATE_FILE.parent / "gallery"
+_sha_cache: Dict[str, Tuple[int, float, str]] = {}  # rel -> (size, mtime, sha)
+
+
+def _mc_multipart(
+    path: str,
+    fields: Dict[str, str],
+    files: List[Tuple[str, str, bytes, str]],
+    timeout: float = 120.0,
+) -> Optional[Dict[str, Any]]:
+    boundary = f"----NoctariumObs{uuid.uuid4().hex}"
+    parts: List[bytes] = []
+    for name, value in fields.items():
+        parts.append(
+            f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n'.encode()
+            + value.encode("utf-8")
+            + b"\r\n"
+        )
+    for field, filename, content, mime in files:
+        parts.append(
+            (
+                f"--{boundary}\r\n"
+                f'Content-Disposition: form-data; name="{field}"; filename="{filename}"\r\n'
+                f"Content-Type: {mime}\r\n\r\n"
+            ).encode()
+            + content
+            + b"\r\n"
+        )
+    body = b"".join(parts) + f"--{boundary}--\r\n".encode()
+    req = urllib.request.Request(
+        f"{MISSION_CONTROL_URL}{path}",
+        data=body,
+        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8")
+            return json.loads(raw) if raw else {}
+    except Exception as exc:
+        _log(f"Gallery upload failed ({path}): {exc}")
+        return None
+
+
+def _file_sha(path: Path, rel: str, size: int, mtime: float) -> str:
+    cached = _sha_cache.get(rel)
+    if cached and cached[0] == size and cached[1] == mtime:
+        return cached[2]
+    h = hashlib.sha1()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    sha = h.hexdigest()
+    _sha_cache[rel] = (size, mtime, sha)
+    return sha
+
+
+def _git_file_info(rel: str) -> Dict[str, Any]:
+    info: Dict[str, Any] = {}
+    try:
+        res = subprocess.run(
+            ["git", "-C", str(NOCTARIUM_DIR), "log", "-1", "--format=%h%x1f%s%x1f%ct%x1f%an", "--", rel],
+            capture_output=True, text=True, timeout=5,
+        )
+        if res.returncode == 0 and res.stdout.strip():
+            h, subject, ts, author = res.stdout.strip().split("\x1f", 3)
+            info = {"hash": h, "subject": subject, "timestamp": int(ts), "author": author}
+        dirty = subprocess.run(
+            ["git", "-C", str(NOCTARIUM_DIR), "status", "--porcelain", "--", rel],
+            capture_output=True, text=True, timeout=5,
+        )
+        if dirty.returncode == 0 and dirty.stdout.strip():
+            info["uncommitted"] = True
+        info["branch"] = _git_branch(NOCTARIUM_DIR)
+    except Exception:
+        pass
+    return info
+
+
+def _find_source_script(glb_name: str) -> str:
+    tools = NOCTARIUM_DIR / "tools"
+    if not tools.is_dir():
+        return ""
+    for p in sorted(tools.glob("*.py")):
+        try:
+            if glb_name in p.read_text(encoding="utf-8", errors="ignore"):
+                return str(p.relative_to(NOCTARIUM_DIR))
+        except OSError:
+            continue
+    return ""
+
+
+def _render_glb(glb_path: Path, out_dir: Path) -> Tuple[Dict[str, Any], str]:
+    """Lance Blender en arrière-plan. Renvoie (stats, message d'erreur)."""
+    if out_dir.exists():
+        for p in out_dir.iterdir():
+            p.unlink()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    cmd = [
+        "nice", "-n", "10", BLENDER_BIN, "-b", "--factory-startup", "-P", str(RENDER_SCRIPT),
+        "--", str(glb_path), str(out_dir), str(GALLERY_RENDER_SIZE),
+    ]
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {}, str(exc)
+    stats_file = out_dir / "stats.json"
+    if res.returncode != 0 or not stats_file.is_file():
+        tail = (res.stderr or res.stdout or "").strip().splitlines()[-3:]
+        return {}, " | ".join(tail) or f"blender exit {res.returncode}"
+    return json.loads(stats_file.read_text(encoding="utf-8")), ""
+
+
+def _publish_gallery_version(glb_path: Path, rel: str, sha: str, mtime: float) -> bool:
+    out_dir = GALLERY_WORK_DIR / "render"
+    stats, err = _render_glb(glb_path, out_dir)
+    meta = {
+        "path": rel,
+        "sha": sha,
+        "size_bytes": glb_path.stat().st_size,
+        "modified_at": mtime,
+        "stats": stats,
+        "render_error": err,
+        "generator": _read_glb_generator(glb_path),
+        "source_script": _find_source_script(glb_path.name),
+        "commit": _git_file_info(rel),
+    }
+    files: List[Tuple[str, str, bytes, str]] = []
+    for view in stats.get("views", []):
+        img = out_dir / f"{view}.png"
+        if img.is_file():
+            files.append(("views", f"{view}.png", img.read_bytes(), "image/png"))
+    if GALLERY_UPLOAD_GLB:
+        files.append(("glb", glb_path.name, glb_path.read_bytes(), "model/gltf-binary"))
+    res = _mc_multipart("/api/gallery/versions", {"meta": json.dumps(meta)}, files)
+    if res and res.get("ok"):
+        status = "rendu KO" if err else f"{stats.get('triangles', 0)} tris"
+        _log(f"Gallery: {rel} ({status})")
+        return True
+    return False
+
+
+def _scan_game_glbs() -> List[Tuple[Path, str, int, float]]:
+    found: List[Tuple[Path, str, int, float]] = []
+    for root in (NOCTARIUM_DIR / "assets" / "meshes", NOCTARIUM_DIR / "sandbox"):
+        if not root.is_dir():
+            continue
+        for p in root.rglob("*.glb"):
+            try:
+                st = p.stat()
+                found.append((p, str(p.relative_to(NOCTARIUM_DIR)), st.st_size, st.st_mtime))
+            except OSError:
+                continue
+    return found
+
+
+def _gallery_loop() -> None:
+    last_present: Optional[List[str]] = None
+    while True:
+        try:
+            known_res = _http_json(f"{MISSION_CONTROL_URL}/api/gallery/known", timeout=10)
+            if known_res is None:
+                time.sleep(GALLERY_INTERVAL)
+                continue
+            known = {k: set(v) for k, v in (known_res.get("known") or {}).items()}
+            found = _scan_game_glbs()
+            now = time.time()
+            # Plus récents d'abord : ce que l'agent vient de produire apparaît en premier.
+            for p, rel, size, mtime in sorted(found, key=lambda x: -x[3]):
+                if now - mtime < 5:  # fichier encore en cours d'écriture
+                    continue
+                sha = _file_sha(p, rel, size, mtime)
+                if sha in known.get(rel, set()):
+                    continue
+                if _publish_gallery_version(p, rel, sha, mtime):
+                    known.setdefault(rel, set()).add(sha)
+            present = sorted(rel for _, rel, _, _ in found)
+            if present != last_present and _mc_post("/api/gallery/present", {"paths": present}, timeout=10):
+                last_present = present
+        except Exception as exc:
+            _log(f"Gallery loop warning: {exc}")
+        time.sleep(GALLERY_INTERVAL)
+
+
 def main() -> None:
     _log(f"Starting Noctarium Observer -> {MISSION_CONTROL_URL}")
     state = _load_state()
@@ -657,6 +850,8 @@ def main() -> None:
 
     threading.Thread(target=_heartbeat_loop, name="obs-heartbeat", daemon=True).start()
     threading.Thread(target=_comfy_ws_loop, name="obs-comfy-ws", daemon=True).start()
+    if GALLERY_ENABLED:
+        threading.Thread(target=_gallery_loop, name="obs-gallery", daemon=True).start()
 
     while True:
         try:

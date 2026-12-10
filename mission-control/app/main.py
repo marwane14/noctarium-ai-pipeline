@@ -11,7 +11,10 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from .gallery import router as gallery_router
+
 app = FastAPI(title="Noctarium Mission Control")
+app.include_router(gallery_router)
 
 DB_PATH = Path("data/mission_control.db")
 DB_PATH.parent.mkdir(parents=True, exist_ok=True)
