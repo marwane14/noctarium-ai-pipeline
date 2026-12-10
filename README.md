@@ -12,6 +12,8 @@ Pipeline d'orchestration et de **télémétrie temps réel** qui observe automat
 
 ![Noctarium Mission Control — Comparateur 2D → 3D & Human-in-the-Loop](docs/mission-control.jpg)
 
+![Noctarium — Galerie des assets du jeu (rendus Blender automatiques, versions et alertes de budget)](docs/gallery.jpg)
+
 ---
 
 ## Architecture distribuée
