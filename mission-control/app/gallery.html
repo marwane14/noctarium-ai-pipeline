@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="fr" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Noctarium — Galerie des assets</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.5.0/model-viewer.min.js"></script>
+  <style>
+    body {
+      background-color: #060913;
+      background-image:
+        radial-gradient(ellipse 80% 50% at 50% -10%, rgba(99, 102, 241, 0.14), transparent),
+        radial-gradient(ellipse 50% 40% at 90% 10%, rgba(16, 185, 129, 0.06), transparent);
+    }
+    .studio {
+      background: radial-gradient(circle at 50% 45%, rgba(99, 102, 241, 0.18) 0%, rgba(15, 23, 42, 0.85) 60%, #070b16 100%);
+    }
+    .studio-grid {
+      background-color: #070b16;
+      background-image:
+        linear-gradient(to right, rgba(148, 163, 184, 0.05) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(148, 163, 184, 0.05) 1px, transparent 1px);
+      background-size: 24px 24px;
+    }
+    .chip-on { background: rgb(79 70 229); color: white; border-color: rgb(99 102 241); }
+    model-viewer { --poster-color: transparent; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+  </style>
+</head>
+<body class="text-slate-100 min-h-screen p-3 sm:p-5 font-sans antialiased">
+  <div class="max-w-[1600px] mx-auto space-y-4">
+
+    <header class="bg-slate-900/75 backdrop-blur-md border border-slate-800/80 px-4 py-3 rounded-2xl flex flex-wrap items-center justify-between gap-3 shadow-lg shadow-black/30">
+      <div class="flex items-center gap-3">
+        <a href="/" class="w-9 h-9 rounded-xl bg-slate-800/80 hover:bg-slate-700 border border-slate-700 flex items-center justify-center text-slate-300 shrink-0 transition" title="Retour à Mission Control">←</a>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-base sm:text-lg font-bold tracking-tight">Galerie des assets</h1>
+            <span class="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-indigo-950/90 text-indigo-300 border border-indigo-700/50">Jeu Noctarium</span>
+          </div>
+          <p id="subtitle" class="text-xs text-slate-400">Chaque .glb du jeu, rendu automatiquement à chaque modification.</p>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <div class="px-3 py-1.5 rounded-xl bg-slate-950/80 border border-slate-800/80">Assets <span id="kpi-assets" class="font-mono font-bold ml-1">0</span></div>
+        <div class="px-3 py-1.5 rounded-xl bg-slate-950/80 border border-slate-800/80">Modifiés 24 h <span id="kpi-recent" class="font-mono font-bold text-indigo-300 ml-1">0</span></div>
+        <div class="px-3 py-1.5 rounded-xl bg-slate-950/80 border border-slate-800/80">Alertes <span id="kpi-warn" class="font-mono font-bold text-amber-300 ml-1">0</span></div>
+        <div class="px-3 py-1.5 rounded-xl bg-slate-950/80 border border-slate-800/80">Triangles <span id="kpi-tris" class="font-mono font-bold ml-1">0</span></div>
+      </div>
+    </header>
+
+    <section class="bg-slate-900/75 backdrop-blur-md border border-slate-800/80 px-4 py-3 rounded-2xl flex flex-wrap items-center gap-3">
+      <div id="cat-chips" class="flex flex-wrap items-center gap-1.5"></div>
+      <div class="flex-1"></div>
+      <input id="search" type="search" placeholder="Rechercher un asset…" class="bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-sm w-56 focus:outline-none focus:border-indigo-500" />
+      <select id="sort" class="bg-slate-950 border border-slate-800 rounded-lg px-2 py-1.5 text-sm">
+        <option value="recent">Plus récents</option>
+        <option value="name">Nom</option>
+        <option value="tris">Triangles</option>
+        <option value="warn">Alertes</option>
+      </select>
+      <label class="flex items-center gap-1.5 text-sm text-slate-300 cursor-pointer select-none">
+        <input id="only-warn" type="checkbox" class="accent-amber-500" /> Alertes seulement
+      </label>
+      <div class="flex items-center gap-1 bg-slate-950/90 p-1 rounded-lg border border-slate-800 text-xs">
+        <button data-mode="cards" class="mode-btn px-2.5 py-1 rounded-md">Cartes</button>
+        <button data-mode="sheet" class="mode-btn px-2.5 py-1 rounded-md">Planche</button>
+      </div>
+      <select id="sheet-view" class="hidden bg-slate-950 border border-slate-800 rounded-lg px-2 py-1.5 text-sm">
+        <option value="three_quarter">Vue 3/4</option>
+        <option value="front">Face</option>
+        <option value="side">Profil</option>
+        <option value="top">Dessus</option>
+      </select>
+    </section>
+
+    <main id="grid" class="grid gap-3"></main>
+    <div id="empty" class="hidden text-center text-slate-400 py-20 text-sm"></div>
+  </div>
+
+  <!-- Détail d'un asset -->
+  <div id="detail" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm p-2 sm:p-6 overflow-y-auto" onclick="if (event.target === this) closeDetail()">
+    <div class="max-w-[1400px] mx-auto bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl">
+      <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-3 border-b border-slate-800">
+        <div class="min-w-0">
+          <h2 id="d-name" class="text-lg font-bold truncate"></h2>
+          <p id="d-path" class="text-xs text-slate-400 font-mono truncate"></p>
+        </div>
+        <div class="flex items-center gap-2">
+          <a id="d-download" href="#" download class="px-3 py-1.5 rounded-lg bg-emerald-600/90 hover:bg-emerald-500 text-white text-xs font-semibold">↓ .GLB</a>
+          <button onclick="closeDetail()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sm">Fermer ✕</button>
+        </div>
+      </div>
+      <div class="grid lg:grid-cols-[1fr_380px] gap-0">
+        <div class="p-4 space-y-3 border-b lg:border-b-0 lg:border-r border-slate-800">
+          <div class="flex flex-wrap items-center gap-2">
+            <div id="d-tabs" class="flex items-center gap-1 bg-slate-950/90 p-1 rounded-lg border border-slate-800 text-xs"></div>
+            <div class="flex-1"></div>
+            <label class="text-xs text-slate-400">Comparer avec
+              <select id="d-compare" class="ml-1 bg-slate-950 border border-slate-800 rounded-lg px-2 py-1 text-xs text-slate-200"></select>
+            </label>
+          </div>
+          <div id="d-stage" class="grid gap-3"></div>
+        </div>
+        <aside class="p-4 space-y-4 text-sm">
+          <div id="d-warnings" class="space-y-1.5"></div>
+          <dl id="d-stats" class="grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs"></dl>
+          <div id="d-origin" class="text-xs space-y-1.5"></div>
+          <div>
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Historique</h3>
+            <ol id="d-versions" class="space-y-1.5 text-xs"></ol>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </div>
+
+<script>
+const VIEWS = [["three_quarter", "3/4"], ["front", "Face"], ["side", "Profil"], ["top", "Dessus"]];
+const CAT_LABELS = { grimoires: "Grimoires", cabin: "Cabane", player: "Joueur", forest_river: "Forêt & rivière", sandbox: "Sandbox" };
+const ui = {
+  cat: "all",
+  mode: localStorage.getItem("gallery.mode") || "cards",
+  sheetView: localStorage.getItem("gallery.sheetView") || "three_quarter",
+};
+let data = { assets: [], budgets: {} };
+let lastStamp = "";
+let detail = null; // { asset, versions, viewIdx, current, compare }
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmtInt = (n) => Number(n || 0).toLocaleString("fr-FR");
+const fmtMb = (b) => (b / 1048576).toFixed(1) + " Mo";
+const catLabel = (c) => CAT_LABELS[c] || c;
+
+function ago(ts) {
+  if (!ts) return "";
+  const s = Date.now() / 1000 - ts;
+  if (s < 60) return "à l'instant";
+  if (s < 3600) return `il y a ${Math.floor(s / 60)} min`;
+  if (s < 86400) return `il y a ${Math.floor(s / 3600)} h`;
+  if (s < 86400 * 30) return `il y a ${Math.floor(s / 86400)} j`;
+  return new Date(ts * 1000).toLocaleDateString("fr-FR");
+}
+
+function worstLevel(warnings) {
+  if (warnings.some((w) => w.level === "error")) return "error";
+  if (warnings.some((w) => w.level === "warn")) return "warn";
+  if (warnings.length) return "info";
+  return "";
+}
+const LEVEL_STYLE = {
+  error: "bg-rose-950/80 text-rose-300 border-rose-700/60",
+  warn: "bg-amber-950/80 text-amber-300 border-amber-700/60",
+  info: "bg-sky-950/80 text-sky-300 border-sky-700/60",
+};
+const LEVEL_ICON = { error: "✕", warn: "⚠", info: "ℹ" };
+
+async function load(force = false) {
+  try {
+    const stamp = await fetch("/api/gallery/stamp").then((r) => r.json());
+    const key = JSON.stringify(stamp);
+    if (!force && key === lastStamp) return;
+    lastStamp = key;
+    data = await fetch("/api/gallery").then((r) => r.json());
+    render();
+    if (detail) openDetail(detail.asset.path, true);
+  } catch (e) {
+    document.getElementById("subtitle").textContent = "Mission Control injoignable, nouvelle tentative…";
+  }
+}
+
+function filtered() {
+  const q = document.getElementById("search").value.trim().toLowerCase();
+  const onlyWarn = document.getElementById("only-warn").checked;
+  const sort = document.getElementById("sort").value;
+  let list = data.assets.filter((a) =>
+    (ui.cat === "all" || a.category === ui.cat) &&
+    (!q || a.name.toLowerCase().includes(q) || a.path.toLowerCase().includes(q)) &&
+    (!onlyWarn || a.latest.warnings.some((w) => w.level !== "info"))
+  );
+  const rank = { error: 3, warn: 2, info: 1, "": 0 };
+  const sorters = {
+    recent: (a, b) => b.updated_at - a.updated_at,
+    name: (a, b) => a.name.localeCompare(b.name),
+    tris: (a, b) => (b.latest.stats.triangles || 0) - (a.latest.stats.triangles || 0),
+    warn: (a, b) => rank[worstLevel(b.latest.warnings)] - rank[worstLevel(a.latest.warnings)] || b.updated_at - a.updated_at,
+  };
+  return list.sort(sorters[sort]);
+}
+
+function renderChips() {
+  const counts = {};
+  data.assets.forEach((a) => (counts[a.category] = (counts[a.category] || 0) + 1));
+  const cats = [["all", "Tout", data.assets.length], ...Object.keys(counts).sort().map((c) => [c, catLabel(c), counts[c]])];
+  document.getElementById("cat-chips").innerHTML = cats.map(([c, label, n]) =>
+    `<button onclick="setCat('${esc(c)}')" class="px-3 py-1 rounded-full border text-xs transition ${ui.cat === c ? "chip-on" : "border-slate-700 text-slate-300 hover:bg-slate-800"}">${esc(label)} <span class="opacity-70 font-mono">${n}</span></button>`
+  ).join("");
+}
+
+function renderKpis() {
+  const day = Date.now() / 1000 - 86400;
+  document.getElementById("kpi-assets").textContent = data.assets.length;
+  document.getElementById("kpi-recent").textContent = data.assets.filter((a) => a.updated_at > day).length;
+  document.getElementById("kpi-warn").textContent = data.assets.filter((a) => a.latest.warnings.some((w) => w.level !== "info")).length;
+  document.getElementById("kpi-tris").textContent = fmtInt(data.assets.reduce((s, a) => s + (a.latest.stats.triangles || 0), 0));
+  const last = data.assets[0];
+  document.getElementById("subtitle").textContent = last
+    ? `Dernière modification : ${last.name} · ${ago(last.updated_at)}`
+    : "Chaque .glb du jeu, rendu automatiquement à chaque modification.";
+}
+
+function cardHtml(a) {
+  const v = a.latest;
+  const s = v.stats || {};
+  const img = v.views.three_quarter || v.views.front || "";
+  const lvl = worstLevel(v.warnings);
+  const isNew = Date.now() / 1000 - a.updated_at < 86400;
+  const tex = s.max_texture_px ? `${s.max_texture_px}px` : "—";
+  return `
+    <button onclick="openDetail('${esc(a.path)}')" class="group text-left bg-slate-900/75 border border-slate-800/80 hover:border-indigo-500/60 rounded-2xl overflow-hidden transition shadow-lg shadow-black/30">
+      <div class="studio aspect-square relative">
+        ${img ? `<img src="${esc(img)}" loading="lazy" class="w-full h-full object-contain group-hover:scale-[1.04] transition duration-300" alt="">`
+              : `<div class="w-full h-full flex items-center justify-center text-slate-500 text-xs">Pas de rendu</div>`}
+        <div class="absolute top-2 left-2 flex flex-wrap gap-1">
+          ${isNew ? `<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-indigo-600 text-white">Nouveau</span>` : ""}
+          ${v.commit && v.commit.uncommitted ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800/90 text-slate-300 border border-slate-700">Non commité</span>` : ""}
+        </div>
+        ${lvl ? `<span class="absolute top-2 right-2 text-[10px] px-1.5 py-0.5 rounded border ${LEVEL_STYLE[lvl]}">${LEVEL_ICON[lvl]} ${v.warnings.length}</span>` : ""}
+        ${a.version_count > 1 ? `<span class="absolute bottom-2 right-2 text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-950/80 text-slate-300 border border-slate-700">v${a.version_count}</span>` : ""}
+      </div>
+      <div class="px-3 py-2.5 space-y-1">
+        <div class="text-sm font-semibold truncate" title="${esc(a.name)}">${esc(a.name)}</div>
+        <div class="flex items-center justify-between text-[11px] text-slate-400">
+          <span class="font-mono">${fmtInt(s.triangles)} tris · ${tex}</span>
+          <span>${ago(a.updated_at)}</span>
+        </div>
+      </div>
+    </button>`;
+}
+
+function sheetHtml(a) {
+  const img = a.latest.views[ui.sheetView] || "";
+  const lvl = worstLevel(a.latest.warnings);
+  return `
+    <button onclick="openDetail('${esc(a.path)}')" class="relative studio-grid rounded-xl overflow-hidden border border-slate-800/80 hover:border-indigo-500/60 transition" title="${esc(a.name)}">
+      ${img ? `<img src="${esc(img)}" loading="lazy" class="w-full aspect-square object-contain" alt="">` : `<div class="aspect-square"></div>`}
+      <div class="absolute bottom-0 inset-x-0 px-1.5 py-1 bg-gradient-to-t from-black/80 to-transparent text-[10px] truncate text-slate-200">${esc(a.name)}</div>
+      ${lvl && lvl !== "info" ? `<span class="absolute top-1 right-1 w-2 h-2 rounded-full ${lvl === "error" ? "bg-rose-400" : "bg-amber-400"}"></span>` : ""}
+    </button>`;
+}
+
+function render() {
+  renderChips();
+  renderKpis();
+  document.querySelectorAll(".mode-btn").forEach((b) => {
+    const on = b.dataset.mode === ui.mode;
+    b.className = `mode-btn px-2.5 py-1 rounded-md transition ${on ? "bg-indigo-600 text-white" : "text-slate-400 hover:text-slate-200"}`;
+  });
+  document.getElementById("sheet-view").classList.toggle("hidden", ui.mode !== "sheet");
+  document.getElementById("sheet-view").value = ui.sheetView;
+
+  const list = filtered();
+  const grid = document.getElementById("grid");
+  grid.className = ui.mode === "sheet"
+    ? "grid gap-2 grid-cols-3 sm:grid-cols-5 md:grid-cols-7 lg:grid-cols-9 xl:grid-cols-11"
+    : "grid gap-3 grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6";
+  grid.innerHTML = list.map(ui.mode === "sheet" ? sheetHtml : cardHtml).join("");
+
+  const empty = document.getElementById("empty");
+  empty.classList.toggle("hidden", list.length > 0);
+  empty.textContent = data.assets.length
+    ? "Aucun asset ne correspond à ces filtres."
+    : "Aucun asset pour l'instant. L'observer du PC GPU va rendre les .glb du jeu au fil de l'eau.";
+}
+
+function setCat(c) { ui.cat = c; render(); }
+
+// --- Détail ---
+async function openDetail(path, keepState = false) {
+  const res = await fetch(`/api/gallery/asset?path=${encodeURIComponent(path)}`);
+  if (!res.ok) return;
+  const asset = await res.json();
+  const prev = keepState && detail ? detail : null;
+  detail = {
+    asset,
+    viewIdx: prev ? prev.viewIdx : 0,
+    current: prev && asset.versions.some((v) => v.id === prev.current) ? prev.current : asset.versions[0].id,
+    compare: prev ? prev.compare : "",
+  };
+  if (!keepState && asset.versions.length > 1) detail.compare = String(asset.versions[1].id);
+  document.getElementById("detail").classList.remove("hidden");
+  document.body.style.overflow = "hidden";
+  renderDetail();
+}
+
+function closeDetail() {
+  detail = null;
+  document.getElementById("detail").classList.add("hidden");
+  document.body.style.overflow = "";
+}
+
+function versionById(id) { return detail.asset.versions.find((v) => String(v.id) === String(id)); }
+
+function stageCell(v, label) {
+  const viewKey = detail.viewIdx < VIEWS.length ? VIEWS[detail.viewIdx][0] : "3d";
+  let body;
+  if (viewKey === "3d") {
+    body = v.glb_url
+      ? `<model-viewer src="${esc(v.glb_url)}" camera-controls auto-rotate shadow-intensity="1" exposure="1.05" class="w-full h-full"></model-viewer>`
+      : `<div class="h-full flex items-center justify-center text-slate-500 text-xs">Modèle non envoyé</div>`;
+  } else {
+    const img = v.views[viewKey];
+    body = img ? `<img src="${esc(img)}" class="w-full h-full object-contain" alt="">`
+               : `<div class="h-full flex items-center justify-center text-slate-500 text-xs">Pas de rendu</div>`;
+  }
+  return `
+    <figure class="studio rounded-xl overflow-hidden border border-slate-800 relative aspect-square">
+      ${body}
+      <figcaption class="absolute top-2 left-2 text-[11px] px-2 py-0.5 rounded bg-slate-950/80 border border-slate-700 text-slate-300">${esc(label)}</figcaption>
+    </figure>`;
+}
+
+function versionLabel(v, idx) {
+  const c = v.commit || {};
+  const when = ago(v.created_at);
+  return `${idx === 0 ? "Actuelle" : "v" + (detail.asset.versions.length - idx)} · ${when}${c.hash ? " · " + c.hash : ""}`;
+}
+
+function deltaHtml(cur, old, key, fmt = fmtInt) {
+  const a = Number(cur?.[key] || 0), b = Number(old?.[key] || 0);
+  if (!old || a === b) return "";
+  const d = a - b;
+  return ` <span class="${d > 0 ? "text-amber-300" : "text-emerald-300"}">(${d > 0 ? "+" : ""}${fmt(d)})</span>`;
+}
+
+function renderDetail() {
+  const { asset } = detail;
+  const versions = asset.versions;
+  const cur = versionById(detail.current) || versions[0];
+  const curIdx = versions.indexOf(cur);
+  const cmp = detail.compare ? versionById(detail.compare) : null;
+  const s = cur.stats || {};
+  const os = cmp ? cmp.stats : null;
+
+  document.getElementById("d-name").textContent = asset.name;
+  document.getElementById("d-path").textContent = `${asset.path} · ${catLabel(asset.category)}${asset.present ? "" : " · retiré du jeu"}`;
+  const dl = document.getElementById("d-download");
+  dl.href = cur.glb_url || "#";
+  dl.classList.toggle("hidden", !cur.glb_url);
+
+  const tabs = [...VIEWS.map((v) => v[1]), "3D"];
+  document.getElementById("d-tabs").innerHTML = tabs.map((t, i) =>
+    `<button onclick="detail.viewIdx=${i};renderDetail()" class="px-2.5 py-1 rounded-md transition ${i === detail.viewIdx ? "bg-indigo-600 text-white" : "text-slate-400 hover:text-slate-200"}">${t}</button>`
+  ).join("");
+
+  const cmpSel = document.getElementById("d-compare");
+  cmpSel.innerHTML = `<option value="">—</option>` + versions
+    .map((v, i) => (v.id === cur.id ? "" : `<option value="${v.id}">${esc(versionLabel(v, i))}</option>`))
+    .join("");
+  cmpSel.value = cmp && cmp.id !== cur.id ? String(cmp.id) : "";
+  cmpSel.onchange = () => { detail.compare = cmpSel.value; renderDetail(); };
+
+  const stage = document.getElementById("d-stage");
+  if (cmp && cmp.id !== cur.id) {
+    stage.className = "grid gap-3 grid-cols-1 sm:grid-cols-2";
+    stage.innerHTML = stageCell(cmp, "Avant · " + versionLabel(cmp, versions.indexOf(cmp))) + stageCell(cur, "Après · " + versionLabel(cur, curIdx));
+  } else {
+    stage.className = "grid gap-3 grid-cols-1 max-w-[720px] mx-auto w-full";
+    stage.innerHTML = stageCell(cur, versionLabel(cur, curIdx));
+  }
+
+  document.getElementById("d-warnings").innerHTML = cur.warnings.length
+    ? cur.warnings.map((w) => `<div class="px-3 py-2 rounded-lg border text-xs ${LEVEL_STYLE[w.level]}">${LEVEL_ICON[w.level]} ${esc(w.message)}</div>`).join("")
+    : `<div class="px-3 py-2 rounded-lg border text-xs bg-emerald-950/60 text-emerald-300 border-emerald-700/50">✓ Dans les budgets du jeu</div>`;
+
+  const dims = s.dimensions_m || {};
+  const tex = Object.entries(s.textures || {});
+  const rows = [
+    ["Triangles", fmtInt(s.triangles) + deltaHtml(s, os, "triangles")],
+    ["Sommets", fmtInt(s.vertices) + deltaHtml(s, os, "vertices")],
+    ["Objets", fmtInt(s.objects)],
+    ["Matériaux", fmtInt((s.materials || []).length)],
+    ["Textures", `${tex.length} · max ${s.max_texture_px || 0}px`],
+    ["Fichier", fmtMb(cur.size_bytes || 0) + deltaHtml({ b: cur.size_bytes }, cmp ? { b: cmp.size_bytes } : null, "b", fmtMb)],
+    ["Dimensions", dims.width != null ? `${dims.width.toFixed(2)} × ${dims.height.toFixed(2)} × ${dims.depth.toFixed(2)} m` : "—"],
+    ["Budget", (() => { const b = data.budgets[asset.category] || data.budgets._default || {}; return b.triangles ? `${fmtInt(b.triangles)} tris · ${b.texture_px}px` : "—"; })()],
+  ];
+  document.getElementById("d-stats").innerHTML = rows.map(([k, v]) =>
+    `<dt class="text-slate-400">${k}</dt><dd class="font-mono text-slate-100 text-right">${v}</dd>`
+  ).join("");
+
+  const c = cur.commit || {};
+  const origin = [];
+  if (c.subject) origin.push(`<div class="p-2.5 rounded-lg bg-slate-950/70 border border-slate-800"><div class="text-slate-400 mb-0.5">Dernier commit ${c.hash ? `<span class="font-mono text-indigo-300">${esc(c.hash)}</span>` : ""} · ${ago(c.timestamp)}</div><div class="text-slate-200">${esc(c.subject)}</div></div>`);
+  if (c.uncommitted) origin.push(`<div class="text-amber-300">Modifié sur le disque, pas encore commité${c.branch ? ` (branche <span class="font-mono">${esc(c.branch)}</span>)` : ""}.</div>`);
+  if (cur.source_script) origin.push(`<div><span class="text-slate-400">Script :</span> <span class="font-mono text-slate-200">${esc(cur.source_script)}</span></div>`);
+  if (cur.generator) origin.push(`<div><span class="text-slate-400">Exporté par :</span> <span class="text-slate-200">${esc(cur.generator)}</span></div>`);
+  if (tex.length) origin.push(`<details><summary class="cursor-pointer text-slate-400">Textures (${tex.length})</summary><ul class="mt-1 space-y-0.5 font-mono text-[11px] text-slate-300">${tex.map(([n, sz]) => `<li class="flex justify-between gap-2"><span class="truncate">${esc(n)}</span><span>${sz[0]}×${sz[1]}</span></li>`).join("")}</ul></details>`);
+  document.getElementById("d-origin").innerHTML = origin.join("");
+
+  document.getElementById("d-versions").innerHTML = versions.map((v, i) => {
+    const on = v.id === cur.id;
+    const lvl = worstLevel(v.warnings);
+    return `<li><button onclick="detail.current=${v.id};if(String(detail.compare)==='${v.id}')detail.compare='';renderDetail()" class="w-full text-left flex items-center gap-2 px-2.5 py-1.5 rounded-lg border transition ${on ? "border-indigo-500 bg-indigo-950/40" : "border-slate-800 hover:bg-slate-800/60"}">
+      ${v.views.three_quarter ? `<img src="${esc(v.views.three_quarter)}" class="w-9 h-9 rounded studio object-contain" alt="">` : `<span class="w-9 h-9 rounded bg-slate-800"></span>`}
+      <span class="flex-1 min-w-0"><span class="block truncate">${esc(versionLabel(v, i))}</span><span class="block text-slate-400 truncate">${fmtInt(v.stats.triangles)} tris${v.commit?.subject ? " · " + esc(v.commit.subject) : ""}</span></span>
+      ${lvl ? `<span class="${lvl === "error" ? "text-rose-300" : lvl === "warn" ? "text-amber-300" : "text-sky-300"}">${LEVEL_ICON[lvl]}</span>` : ""}
+    </button></li>`;
+  }).join("");
+}
+
+// --- Événements ---
+document.getElementById("search").addEventListener("input", render);
+document.getElementById("sort").addEventListener("change", render);
+document.getElementById("only-warn").addEventListener("change", render);
+document.getElementById("sheet-view").addEventListener("change", (e) => {
+  ui.sheetView = e.target.value; localStorage.setItem("gallery.sheetView", ui.sheetView); render();
+});
+document.querySelectorAll(".mode-btn").forEach((b) => b.addEventListener("click", () => {
+  ui.mode = b.dataset.mode; localStorage.setItem("gallery.mode", ui.mode); render();
+}));
+document.addEventListener("keydown", (e) => {
+  if (!detail) return;
+  if (e.key === "Escape") closeDetail();
+  if (e.key === "ArrowRight") { detail.viewIdx = (detail.viewIdx + 1) % 5; renderDetail(); }
+  if (e.key === "ArrowLeft") { detail.viewIdx = (detail.viewIdx + 4) % 5; renderDetail(); }
+});
+
+load(true);
+setInterval(load, 10000);
+</script>
+</body>
+</html>

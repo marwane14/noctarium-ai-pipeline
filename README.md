@@ -12,6 +12,8 @@ Pipeline d'orchestration et de **télémétrie temps réel** qui observe automat
 
 ![Noctarium Mission Control — Comparateur 2D → 3D & Human-in-the-Loop](docs/mission-control.jpg)
 
+![Noctarium — Galerie des assets du jeu (rendus Blender automatiques, versions et alertes de budget)](docs/gallery.jpg)
+
 ---
 
 ## Architecture distribuée
@@ -44,7 +46,8 @@ flowchart LR
 1. **Observateur local (`scripts/noctarium_observer.py` + `noctarium-observer.service`)** : daemon passif qui envoie le heartbeat PC GPU/ComfyUI, écoute le WebSocket ComfyUI (`:8188`) en temps réel et surveille les exports `.glb` Blender/Godot dans `~/noctarium/`.
 2. **Génération 2D → 3D (`comfyui_3d`)** : chaque appel à `generate_3d_asset` crée automatiquement une entrée dans Mission Control, uploade l'image 2D source, suit l'exécution **Hunyuan3D 2.1 (Shape + Paint)** et synchronise le `.glb`.
 3. **Garde-fous Headless (`headless_test`)** : `scripts/godot_check.sh` remonte automatiquement le statut `PASS`/`FAIL` et les logs `godot --headless --check-only` (100% non-bloquant si Mission Control est coupé).
-4. **Comparateur & Alertes** : visualisation côte à côte `2D → 3D` (`<model-viewer>`) dans Mission Control et notification Email optionnelle via **n8n**.
+4. **Galerie des assets (`/gallery`)** : à chaque `.glb` ajouté ou modifié dans le jeu (`assets/meshes/`, `sandbox/`), l'observer lance `scripts/render_glb.py` dans Blender en arrière-plan (4 vues + stats : triangles, textures, dimensions, pivot) et publie une nouvelle version. La galerie affiche toutes les versions avec comparaison avant / après, une planche par catégorie pour juger la cohérence de style, et des alertes de budget reprises de `assets/AGENTS.md` du jeu (surchargeables via `GALLERY_BUDGETS_JSON`). Variables de l'observer : `GALLERY_ENABLED`, `GALLERY_INTERVAL`, `GALLERY_RENDER_SIZE`, `GALLERY_UPLOAD_GLB`, `BLENDER_BIN`.
+5. **Comparateur & Alertes** : visualisation côte à côte `2D → 3D` (`<model-viewer>`) dans Mission Control et notification Email optionnelle via **n8n**.
 
 ---
 
