@@ -57,31 +57,32 @@
         </div>
       </div>
 
-      <!-- Inline KPIs -->
-      <div class="hidden xl:flex items-center gap-2 text-xs">
-        <div class="px-3 py-1.5 rounded-xl bg-slate-950/80 border border-slate-800/80 flex items-center gap-2">
-          <span class="text-slate-400">Flux</span>
-          <span id="kpi-total" class="font-mono font-bold text-slate-100">0</span>
-        </div>
+      <!-- Inline KPIs : état du jeu (journal de bord) -->
+      <div class="hidden lg:flex items-center gap-2 text-xs">
+        <a href="/journal" class="px-3 py-1.5 rounded-xl bg-slate-950/80 hover:bg-slate-900 border border-slate-800/80 flex items-center gap-2 transition" title="Dernière modification de fichier dans le jeu">
+          <span class="text-slate-400">Activité jeu</span>
+          <span id="kpi-activity" class="font-mono font-bold text-slate-100">--</span>
+        </a>
+        <a href="/journal" class="px-3 py-1.5 rounded-xl bg-slate-950/80 hover:bg-slate-900 border border-slate-800/80 flex items-center gap-2 transition" title="Dernier smoke test du jeu">
+          <span id="kpi-smoke-dot" class="w-1.5 h-1.5 rounded-full bg-slate-500"></span>
+          <span class="text-slate-400">Smoke test</span>
+          <span id="kpi-smoke" class="font-mono font-bold text-slate-300">--</span>
+        </a>
+        <a href="/gallery" class="px-3 py-1.5 rounded-xl bg-slate-950/80 hover:bg-slate-900 border border-slate-800/80 flex items-center gap-2 transition" title="Assets avec une alerte de budget">
+          <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+          <span class="text-slate-400">Assets à revoir</span>
+          <span id="kpi-alerts" class="font-mono font-bold text-amber-300">--</span>
+        </a>
         <div class="px-3 py-1.5 rounded-xl bg-slate-950/80 border border-slate-800/80 flex items-center gap-2">
           <span class="w-1.5 h-1.5 rounded-full bg-indigo-400"></span>
           <span class="text-slate-400">En cours</span>
           <span id="kpi-running" class="font-mono font-bold text-indigo-300">0</span>
         </div>
-        <div class="px-3 py-1.5 rounded-xl bg-slate-950/80 border border-slate-800/80 flex items-center gap-2">
-          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-          <span class="text-slate-400">Terminés</span>
-          <span id="kpi-done" class="font-mono font-bold text-emerald-300">0</span>
-        </div>
-        <div class="px-3 py-1.5 rounded-xl bg-slate-950/80 border border-slate-800/80 flex items-center gap-2">
-          <span class="w-1.5 h-1.5 rounded-full bg-rose-400"></span>
-          <span class="text-slate-400">Erreurs</span>
-          <span id="kpi-error" class="font-mono font-bold text-rose-300">0</span>
-        </div>
       </div>
 
       <!-- Live Status Pills -->
       <div class="flex flex-wrap items-center gap-2">
+        <a href="/journal" class="text-xs px-3 py-1 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white font-semibold transition">Journal de bord →</a>
         <a href="/gallery" class="text-xs px-3 py-1 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white font-semibold transition">Galerie des assets →</a>
         <span id="ws-status" class="text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-400 border border-slate-700 flex items-center gap-1.5">
           <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>Connexion...
@@ -178,6 +179,7 @@
           <span id="gallery-count" class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-slate-950 text-slate-400 border border-slate-800">0</span>
         </div>
         <div id="history-filters" class="flex items-center gap-1.5 text-xs">
+          <button id="flux-group-toggle" onclick="showAllFlux = !showAllFlux; render()" class="hidden px-2.5 py-1 rounded-lg bg-slate-950 text-slate-400 hover:text-slate-200 border border-slate-800 transition mr-1"></button>
           <button onclick="setFilter('all')" data-filter="all" class="filter-btn px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-medium transition">Tout</button>
           <button onclick="setFilter('running')" data-filter="running" class="filter-btn px-2.5 py-1 rounded-lg bg-slate-950 text-slate-400 hover:text-slate-200 transition">En cours</button>
           <button onclick="setFilter('done')" data-filter="done" class="filter-btn px-2.5 py-1 rounded-lg bg-slate-950 text-slate-400 hover:text-slate-200 transition">Terminés</button>
@@ -230,6 +232,7 @@
     let inspectorTab = "headless";
     let viewMode = "split";
     let taskFilter = "all";
+    let showAllFlux = false;
     let autoRotate = true;
     let currentGlbUrl = "";
     let currentGlbGeneratingKey = "";
@@ -438,10 +441,7 @@
       renderAgentPill();
 
       // KPIs
-      document.getElementById("kpi-total").textContent = state.tasks.length;
       document.getElementById("kpi-running").textContent = state.tasks.filter(t => t.status === "running").length;
-      document.getElementById("kpi-done").textContent = state.tasks.filter(t => ["done", "approved", "review"].includes(t.status)).length;
-      document.getElementById("kpi-error").textContent = state.tasks.filter(t => t.status === "error").length;
 
       const latestFinished = state.tasks.find(t => t.summary);
       if (latestFinished) {
@@ -614,12 +614,16 @@
           rotateBtn.classList.add("hidden");
         }
 
-        const nextImg = active?.image_url || "";
+        // Pour un export Blender, l'image "2D" trouvée à côté est souvent une texture :
+        // le rendu de la galerie montre mieux l'objet.
+        const useRender = active?.task_type === "asset_3d_blender" && active?.render_url;
+        const nextImg = (useRender ? active.render_url : active?.image_url) || "";
+        const imgLabel = useRender ? "Rendu Blender" : "2D Source";
         if (nextImg !== currentImageUrl) {
           currentImageUrl = nextImg;
           if (nextImg) {
             imgPane.innerHTML = `
-              <span class="absolute top-3 left-3 z-10 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-950/85 text-cyan-300 border border-slate-700/80 backdrop-blur">2D Source</span>
+              <span class="absolute top-3 left-3 z-10 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-950/85 text-cyan-300 border border-slate-700/80 backdrop-blur">${imgLabel}</span>
               <button onclick="openLightbox('${escapeHtml(nextImg)}')" class="absolute top-3 right-3 z-10 text-[11px] px-2.5 py-0.5 rounded-full bg-slate-950/85 hover:bg-slate-800 text-slate-200 border border-slate-700/80 opacity-0 group-hover:opacity-100 transition">Agrandir</button>
               <img onclick="openLightbox('${escapeHtml(nextImg)}')" src="${encodeURI(nextImg)}" alt="Aperçu 2D" class="cursor-zoom-in max-h-full max-w-full object-contain rounded-lg transition duration-300 group-hover:scale-[1.02]" />
             `;
@@ -745,12 +749,27 @@
           : "filter-btn px-2.5 py-1 rounded-lg bg-slate-950 text-slate-400 hover:text-slate-200 transition";
       });
 
-      const filtered = state.tasks.filter(t => {
+      const matching = state.tasks.filter(t => {
         if (taskFilter === "running") return t.status === "running";
         if (taskFilter === "done") return ["done", "approved", "review"].includes(t.status);
         if (taskFilter === "error") return t.status === "error";
         return true;
       });
+      // Une carte par asset : les sauvegardes successives du même fichier sont regroupées.
+      const groupKey = t => (t.meta && t.meta.file) || `${t.task_type}:${t.title}`;
+      const repeats = {};
+      matching.forEach(t => { const k = groupKey(t); repeats[k] = (repeats[k] || 0) + 1; });
+      const seen = new Set();
+      const filtered = showAllFlux ? matching : matching.filter(t => {
+        const k = groupKey(t);
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      });
+      const groupToggle = document.getElementById("flux-group-toggle");
+      const hidden = matching.length - filtered.length;
+      groupToggle.textContent = showAllFlux ? "Regrouper par asset" : (hidden ? `Tout afficher (+${hidden})` : "Tout afficher");
+      groupToggle.classList.toggle("hidden", !showAllFlux && hidden === 0);
       document.getElementById("gallery-count").textContent = filtered.length;
 
       const galleryEl = document.getElementById("task-gallery");
@@ -758,7 +777,9 @@
         const isSel = active && t.id === active.id;
         const badgeCls = STATUS_BADGE[t.status] || STATUS_BADGE.pending;
         let thumbHtml = "";
-        if (t.image_url) {
+        if (t.render_url) {
+          thumbHtml = `<img src="${encodeURI(t.render_url)}" alt="${escapeHtml(t.title)}" loading="lazy" class="w-full h-full object-contain p-1 transition duration-300 group-hover:scale-105" />`;
+        } else if (t.image_url) {
           thumbHtml = `<img src="${encodeURI(t.image_url)}" alt="${escapeHtml(t.title)}" class="w-full h-full object-contain p-2 transition duration-300 group-hover:scale-105" />`;
         } else if (t.task_type === "godot_check") {
           const hs = (t.headless_status || "").toUpperCase();
@@ -787,7 +808,7 @@
           <div onclick="selectTask(${t.id})" class="group cursor-pointer rounded-xl bg-slate-950/90 border ${isSel ? "border-indigo-500 ring-2 ring-indigo-500/30" : "border-slate-800/90 hover:border-slate-600"} overflow-hidden flex flex-col transition shadow-md shadow-black/30">
             <div class="relative aspect-[16/10] studio-grid flex items-center justify-center overflow-hidden border-b border-slate-800/80">
               ${thumbHtml}
-              <span class="absolute top-2 left-2 text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-950/85 text-slate-300 border border-slate-700/80">#${t.id}</span>
+              <span class="absolute top-2 left-2 text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-950/85 text-slate-300 border border-slate-700/80">#${t.id}${!showAllFlux && repeats[groupKey(t)] > 1 ? ` · ×${repeats[groupKey(t)]}` : ""}</span>
               <span class="absolute top-2 right-2 text-[10px] font-semibold px-2 py-0.5 rounded-full border ${badgeCls}">${escapeHtml(t.status)}</span>
               <div class="absolute bottom-2 left-2 flex items-center gap-1">${glbBadge}${godotBadge}</div>
               <button onclick="deleteTask(${t.id}, event)" class="absolute bottom-2 right-2 opacity-0 group-hover:opacity-100 w-6 h-6 rounded-md bg-slate-950/90 hover:bg-rose-950 text-slate-400 hover:text-rose-300 border border-slate-700 text-xs flex items-center justify-center transition" title="Supprimer">✕</button>
@@ -813,6 +834,36 @@
     }
 
     setInterval(tickLiveTimers, 1000);
+
+    let gameStatus = null;
+    function renderGameKpis() {
+      const s = gameStatus;
+      if (!s) return;
+      document.getElementById("kpi-activity").textContent = s.last_activity ? formatRelative(s.last_activity) : "--";
+      document.getElementById("kpi-alerts").textContent = s.gallery_alerts ?? "--";
+      const smoke = s.smoke;
+      const el = document.getElementById("kpi-smoke");
+      const dot = document.getElementById("kpi-smoke-dot");
+      if (s.smoke_running) {
+        el.textContent = "en cours…";
+        el.className = "font-mono font-bold text-indigo-300";
+        dot.className = "w-1.5 h-1.5 rounded-full bg-indigo-400 animate-pulse";
+      } else if (smoke) {
+        el.textContent = smoke.ok ? `OK ${smoke.passed}` : `KO ${smoke.failed}`;
+        el.className = `font-mono font-bold ${smoke.ok ? "text-emerald-300" : "text-rose-300"}`;
+        dot.className = `w-1.5 h-1.5 rounded-full ${smoke.ok ? "bg-emerald-400" : "bg-rose-400"}`;
+        el.parentElement.title = `Dernier smoke test ${formatRelative(smoke.ts)} · ${smoke.passed} OK, ${smoke.failed} échec(s)`;
+      }
+    }
+    async function loadGameStatus() {
+      try {
+        gameStatus = await fetch("/api/journal/status").then(r => r.json());
+        renderGameKpis();
+      } catch (_) {}
+    }
+    loadGameStatus();
+    setInterval(loadGameStatus, 15000);
+    setInterval(renderGameKpis, 30000);
   </script>
 </body>
 </html>

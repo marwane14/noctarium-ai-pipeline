@@ -12,6 +12,8 @@ Pipeline d'orchestration et de **télémétrie temps réel** qui observe automat
 
 ![Noctarium Mission Control — Comparateur 2D → 3D & Human-in-the-Loop](docs/mission-control.jpg)
 
+![Noctarium — Journal de bord (sessions de travail de l'agent, avancement, smoke test)](docs/journal.jpg)
+
 ![Noctarium — Galerie des assets du jeu (rendus Blender automatiques, versions et alertes de budget)](docs/gallery.jpg)
 
 ---
@@ -46,8 +48,9 @@ flowchart LR
 1. **Observateur local (`scripts/noctarium_observer.py` + `noctarium-observer.service`)** : daemon passif qui envoie le heartbeat PC GPU/ComfyUI, écoute le WebSocket ComfyUI (`:8188`) en temps réel et surveille les exports `.glb` Blender/Godot dans `~/noctarium/`.
 2. **Génération 2D → 3D (`comfyui_3d`)** : chaque appel à `generate_3d_asset` crée automatiquement une entrée dans Mission Control, uploade l'image 2D source, suit l'exécution **Hunyuan3D 2.1 (Shape + Paint)** et synchronise le `.glb`.
 3. **Garde-fous Headless (`headless_test`)** : `scripts/godot_check.sh` remonte automatiquement le statut `PASS`/`FAIL` et les logs `godot --headless --check-only` (100% non-bloquant si Mission Control est coupé).
-4. **Galerie des assets (`/gallery`)** : à chaque `.glb` ajouté ou modifié dans le jeu (`assets/meshes/`, `sandbox/`), l'observer lance `scripts/render_glb.py` dans Blender en arrière-plan (4 vues + stats : triangles, textures, dimensions, pivot) et publie une nouvelle version. La galerie affiche toutes les versions avec comparaison avant / après, une planche par catégorie pour juger la cohérence de style, et des alertes de budget reprises de `assets/AGENTS.md` du jeu (surchargeables via `GALLERY_BUDGETS_JSON`). Variables de l'observer : `GALLERY_ENABLED`, `GALLERY_INTERVAL`, `GALLERY_RENDER_SIZE`, `GALLERY_UPLOAD_GLB`, `BLENDER_BIN`.
-5. **Comparateur & Alertes** : visualisation côte à côte `2D → 3D` (`<model-viewer>`) dans Mission Control et notification Email optionnelle via **n8n**.
+4. **Galerie des assets (`/gallery`)** : à chaque `.glb` ajouté ou modifié dans le jeu (`assets/meshes/`, `sandbox/`), l'observer lance `scripts/render_glb.py` dans Blender en arrière-plan (4 vues + stats : triangles, textures, dimensions, pivot) et publie une nouvelle version. La galerie affiche toutes les versions avec comparaison avant / après, une planche par catégorie pour juger la cohérence de style, et des alertes de budget reprises de `assets/AGENTS.md` du jeu (triangles, textures, poids du fichier ; surchargeables via `GALLERY_BUDGETS_JSON`). Variables de l'observer : `GALLERY_ENABLED`, `GALLERY_INTERVAL`, `GALLERY_RENDER_SIZE`, `GALLERY_UPLOAD_GLB`, `BLENDER_BIN`.
+5. **Journal de bord (`/journal`)** : `scripts/noctarium_journal.py` (lancé par l'observer) suit le dépôt du jeu sans jamais le modifier : fichiers modifiés avec leur date réelle, lignes ajoutées par l'agent dans `STATE.md` (son compte rendu), commits Git. Mission Control les regroupe en **sessions de travail** (catégories, rendus des assets touchés, compte rendu, fichiers). Le journal affiche aussi l'état du jeu (dernière étape validée, avancement par rapport au périmètre de la bible, statistiques de code) et lance `tools/smoke_test.sh` du jeu quand l'agent a fini de travailler (aucune modification depuis 5 min, aucun Godot headless en cours). Variables : `JOURNAL_ENABLED`, `JOURNAL_INTERVAL`, `JOURNAL_SMOKE_ENABLED`, `JOURNAL_SMOKE_QUIET`, `JOURNAL_SMOKE_TIMEOUT`, `JOURNAL_SMOKE_CMD` (observer) et `JOURNAL_SESSION_GAP_MIN`, `STALE_TASK_MINUTES` (Mission Control : les tâches « en cours » sans nouvelles depuis 30 min passent en « interrompu »).
+6. **Comparateur & Alertes** : visualisation côte à côte `2D → 3D` (`<model-viewer>`) dans Mission Control et notification Email optionnelle via **n8n**.
 
 ---
 
@@ -71,7 +74,9 @@ noctarium-ai-pipeline/
 │   ├── requirements.txt
 │   └── app/
 │       ├── main.py                   # API REST, WebSockets, SQLite, upload 2D/GLB & review
-│       └── index.html                # Dashboard v2, comparateur 2D→3D & optimiseur de prompts
+│       ├── index.html                # Dashboard v2, comparateur 2D→3D & optimiseur de prompts
+│       ├── gallery.py / gallery.html # Galerie des assets du jeu (/gallery)
+│       └── journal.py / journal.html # Journal de bord du jeu (/journal)
 ├── mcp-comfyui/
 │   ├── server.py                     # Serveur MCP (check_comfyui_status, generate_3d_asset)
 │   ├── mcp_config.example.json       # Exemple de configuration Antigravity
@@ -79,6 +84,9 @@ noctarium-ai-pipeline/
 │       └── hunyuan3d_api.json        # Workflow API ComfyUI Hunyuan3D 2.1 (Shape + Paint ROCm)
 ├── scripts/
 │   ├── mc_client.py                  # Client CLI Mission Control (heartbeat, next, step, finish)
+│   ├── noctarium_observer.py         # Observer passif (ComfyUI, .glb, galerie, journal)
+│   ├── noctarium_journal.py          # Journal de bord : fichiers, STATE.md, commits, smoke test
+│   ├── render_glb.py                 # Rendus Blender + stats d'un .glb pour la galerie
 │   └── godot_check.sh                # Garde-fous Git + Godot --headless --check-only
 ├── skills/
 │   └── noctarium-pipeline-runner/    # Skill d'orchestration bout en bout pour l'agent

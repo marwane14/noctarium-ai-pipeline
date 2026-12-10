@@ -43,6 +43,7 @@
         </div>
       </div>
       <div class="flex flex-wrap items-center gap-2 text-xs">
+        <a href="/journal" class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold transition">Journal de bord →</a>
         <div class="px-3 py-1.5 rounded-xl bg-slate-950/80 border border-slate-800/80">Assets <span id="kpi-assets" class="font-mono font-bold ml-1">0</span></div>
         <div class="px-3 py-1.5 rounded-xl bg-slate-950/80 border border-slate-800/80">Modifiés 24 h <span id="kpi-recent" class="font-mono font-bold text-indigo-300 ml-1">0</span></div>
         <div class="px-3 py-1.5 rounded-xl bg-slate-950/80 border border-slate-800/80">Alertes <span id="kpi-warn" class="font-mono font-bold text-amber-300 ml-1">0</span></div>
@@ -296,6 +297,7 @@ async function openDetail(path, keepState = false) {
 
 function closeDetail() {
   detail = null;
+  if (location.hash) history.replaceState(null, "", location.pathname);
   document.getElementById("detail").classList.add("hidden");
   document.body.style.overflow = "";
 }
@@ -427,7 +429,13 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "ArrowLeft") { detail.viewIdx = (detail.viewIdx + 4) % 5; renderDetail(); }
 });
 
-load(true);
+function openFromHash() {
+  const m = location.hash.match(/^#asset=(.+)$/);
+  if (m) openDetail(decodeURIComponent(m[1]));
+}
+window.addEventListener("hashchange", openFromHash);
+
+load(true).then(openFromHash);
 setInterval(load, 10000);
 </script>
 </body>

@@ -25,13 +25,15 @@ VIEW_NAMES = ("three_quarter", "front", "side", "top")
 
 # Budgets par dossier d'assets (repris de assets/AGENTS.md du jeu).
 # Surchargeables via GALLERY_BUDGETS_JSON='{"cabin": {"triangles": 15000, "texture_px": 2048}}'.
+# file_mb : poids max du .glb. Au-delà, les textures sont souvent embarquées sans compression
+# et alourdissent l'export final du jeu.
 DEFAULT_BUDGETS: Dict[str, Dict[str, int]] = {
-    "grimoires": {"triangles": 30000, "texture_px": 4096},
-    "player": {"triangles": 30000, "texture_px": 4096},
-    "cabin": {"triangles": 15000, "texture_px": 2048},
-    "forest_river": {"triangles": 5000, "texture_px": 1024},
-    "sandbox": {"triangles": 30000, "texture_px": 4096},
-    "_default": {"triangles": 30000, "texture_px": 4096},
+    "grimoires": {"triangles": 30000, "texture_px": 4096, "file_mb": 25},
+    "player": {"triangles": 30000, "texture_px": 4096, "file_mb": 25},
+    "cabin": {"triangles": 15000, "texture_px": 2048, "file_mb": 20},
+    "forest_river": {"triangles": 5000, "texture_px": 1024, "file_mb": 8},
+    "sandbox": {"triangles": 30000, "texture_px": 4096, "file_mb": 25},
+    "_default": {"triangles": 30000, "texture_px": 4096, "file_mb": 25},
 }
 PIVOT_TOLERANCE_M = 0.02
 
@@ -103,7 +105,9 @@ def _safe(s: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "_", s).strip("_") or "asset"
 
 
-def compute_warnings(category: str, stats: Dict[str, Any], render_error: str = "") -> List[Dict[str, str]]:
+def compute_warnings(
+    category: str, stats: Dict[str, Any], render_error: str = "", size_bytes: int = 0
+) -> List[Dict[str, str]]:
     warnings: List[Dict[str, str]] = []
     if render_error:
         warnings.append({"level": "error", "code": "render", "message": f"Rendu impossible : {render_error[:160]}"})
@@ -124,6 +128,14 @@ def compute_warnings(category: str, stats: Dict[str, Any], render_error: str = "
             "level": "warn",
             "code": "texture",
             "message": f"Texture {tex}px (max {category} : {budget['texture_px']}px)",
+        })
+    size_mb = (size_bytes or int(stats.get("size_bytes") or 0)) / (1024 * 1024)
+    max_mb = budget.get("file_mb", budgets["_default"]["file_mb"])
+    if size_mb > max_mb:
+        warnings.append({
+            "level": "warn",
+            "code": "file_size",
+            "message": f"Fichier de {size_mb:.0f} Mo (max {category} : {max_mb} Mo) : textures à compresser",
         })
     pivot = stats.get("pivot") or {}
     floor = float(pivot.get("floor_offset_m") or 0.0)
@@ -151,7 +163,9 @@ def _serialize_version(row: sqlite3.Row, category: str) -> Dict[str, Any]:
     v["stats"] = json.loads(v.pop("stats_json") or "{}")
     v["views"] = json.loads(v.pop("views_json") or "{}")
     v["commit"] = json.loads(v.pop("commit_json") or "{}")
-    v["warnings"] = compute_warnings(category, v["stats"], v.get("render_error", ""))
+    v["warnings"] = compute_warnings(
+        category, v["stats"], v.get("render_error", ""), int(v.get("size_bytes") or 0)
+    )
     return v
 
 
@@ -161,6 +175,77 @@ def _stamp(conn) -> Dict[str, Any]:
     ).fetchone()
     vr = conn.execute("SELECT COUNT(*) AS n FROM gallery_versions").fetchone()
     return {"assets": r["n"], "versions": vr["n"], "updated_at": r["t"]}
+
+
+def task_render_lookup():
+    """Renvoie une fonction (chemin du .glb, source_key) -> URL du rendu 3/4 le plus adapté.
+
+    Les tâches du flux créées par l'observer pour un .glb du jeu portent meta.file et une
+    source_key "glb:<chemin>:<mtime>" : on retrouve la version de la galerie du même instant,
+    sinon la plus récente.
+    """
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT asset_path, created_at, views_json FROM gallery_versions ORDER BY id"
+        ).fetchall()
+    by_path: Dict[str, List[tuple]] = {}
+    for r in rows:
+        views = json.loads(r["views_json"] or "{}")
+        url = views.get("three_quarter") or views.get("front") or ""
+        if url:
+            by_path.setdefault(r["asset_path"], []).append((int(r["created_at"]), url))
+
+    def lookup(path: str, source_key: str = "") -> str:
+        versions = by_path.get(path or "")
+        if not versions:
+            return ""
+        m = re.match(r"^glb:.*:(\d+)$", source_key or "")
+        if m:
+            mtime = int(m.group(1))
+            for ts, url in versions:
+                if ts == mtime:
+                    return url
+        return versions[-1][1]
+
+    return lookup
+
+
+def count_open_alerts() -> int:
+    """Nombre d'assets présents dont la dernière version a une alerte (hors simples infos)."""
+    with get_db() as conn:
+        rows = conn.execute(
+            """SELECT a.category, v.stats_json, v.render_error, v.size_bytes
+               FROM gallery_assets a JOIN gallery_versions v ON v.id = a.latest_version_id
+               WHERE a.present = 1"""
+        ).fetchall()
+    n = 0
+    for r in rows:
+        ws = compute_warnings(
+            r["category"], json.loads(r["stats_json"] or "{}"), r["render_error"], r["size_bytes"]
+        )
+        if any(w["level"] != "info" for w in ws):
+            n += 1
+    return n
+
+
+def gallery_assets_index() -> Dict[str, Dict[str, Any]]:
+    """Chemin -> {name, render, warnings} pour la dernière version de chaque asset."""
+    with get_db() as conn:
+        rows = conn.execute(
+            """SELECT a.path, a.name, a.category, v.views_json, v.stats_json, v.render_error, v.size_bytes
+               FROM gallery_assets a JOIN gallery_versions v ON v.id = a.latest_version_id"""
+        ).fetchall()
+    out: Dict[str, Dict[str, Any]] = {}
+    for r in rows:
+        views = json.loads(r["views_json"] or "{}")
+        stats = json.loads(r["stats_json"] or "{}")
+        out[r["path"]] = {
+            "name": r["name"],
+            "render": views.get("three_quarter") or views.get("front") or "",
+            "triangles": stats.get("triangles", 0),
+            "warnings": compute_warnings(r["category"], stats, r["render_error"], r["size_bytes"]),
+        }
+    return out
 
 
 # --- Page ---

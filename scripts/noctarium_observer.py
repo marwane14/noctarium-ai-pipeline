@@ -842,6 +842,38 @@ def _gallery_loop() -> None:
         time.sleep(GALLERY_INTERVAL)
 
 
+# --- Journal de bord du jeu (voir noctarium_journal.py) -----------------------------------
+
+JOURNAL_ENABLED = os.getenv("JOURNAL_ENABLED", "1") != "0"
+JOURNAL_INTERVAL = max(10, int(os.getenv("JOURNAL_INTERVAL", "30")))
+JOURNAL_STATE_FILE = STATE_FILE.parent / "journal.json"
+
+
+def _start_journal() -> None:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import noctarium_journal
+
+    try:
+        jstate = json.loads(JOURNAL_STATE_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        jstate = {}
+
+    def save(st: Dict[str, Any]) -> None:
+        try:
+            JOURNAL_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+            tmp = JOURNAL_STATE_FILE.with_suffix(".tmp")
+            tmp.write_text(json.dumps(st), encoding="utf-8")
+            tmp.replace(JOURNAL_STATE_FILE)
+        except Exception as exc:
+            _log(f"Journal state save warning: {exc}")
+
+    def post(path: str, payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        return _mc_post(path, payload, timeout=30)
+
+    journal = noctarium_journal.GameJournal(NOCTARIUM_DIR, jstate, save, post, _log)
+    noctarium_journal.run_journal_loops(journal, JOURNAL_INTERVAL, _log)
+
+
 def main() -> None:
     _log(f"Starting Noctarium Observer -> {MISSION_CONTROL_URL}")
     state = _load_state()
@@ -852,6 +884,8 @@ def main() -> None:
     threading.Thread(target=_comfy_ws_loop, name="obs-comfy-ws", daemon=True).start()
     if GALLERY_ENABLED:
         threading.Thread(target=_gallery_loop, name="obs-gallery", daemon=True).start()
+    if JOURNAL_ENABLED:
+        _start_journal()
 
     while True:
         try:

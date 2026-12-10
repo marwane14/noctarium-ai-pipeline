@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="fr" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Noctarium — Journal de bord</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      background-color: #060913;
+      background-image:
+        radial-gradient(ellipse 80% 50% at 50% -10%, rgba(99, 102, 241, 0.14), transparent),
+        radial-gradient(ellipse 50% 40% at 90% 10%, rgba(16, 185, 129, 0.06), transparent);
+    }
+    .studio { background: radial-gradient(circle at 50% 45%, rgba(99, 102, 241, 0.18) 0%, rgba(15, 23, 42, 0.85) 60%, #070b16 100%); }
+    .note code { font-family: ui-monospace, monospace; font-size: 0.85em; color: rgb(165 180 252); background: rgba(30, 27, 75, 0.6); padding: 0 0.25rem; border-radius: 0.25rem; }
+    .note strong { color: rgb(241 245 249); }
+    details > summary { list-style: none; }
+    details > summary::-webkit-details-marker { display: none; }
+  </style>
+</head>
+<body class="text-slate-100 min-h-screen p-3 sm:p-5 font-sans antialiased">
+  <div class="max-w-[1280px] mx-auto space-y-4">
+
+    <header class="bg-slate-900/75 backdrop-blur-md border border-slate-800/80 px-4 py-3 rounded-2xl flex flex-wrap items-center justify-between gap-3 shadow-lg shadow-black/30">
+      <div class="flex items-center gap-3">
+        <a href="/" class="w-9 h-9 rounded-xl bg-slate-800/80 hover:bg-slate-700 border border-slate-700 flex items-center justify-center text-slate-300 shrink-0 transition" title="Retour à Mission Control">←</a>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-base sm:text-lg font-bold tracking-tight">Journal de bord</h1>
+            <span class="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-indigo-950/90 text-indigo-300 border border-indigo-700/50">Jeu Noctarium</span>
+          </div>
+          <p id="subtitle" class="text-xs text-slate-400">Ce que l'agent a fait dans le jeu, session par session.</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 text-xs">
+        <select id="days" class="bg-slate-950 border border-slate-800 rounded-lg px-2 py-1.5">
+          <option value="7">7 derniers jours</option>
+          <option value="30" selected>30 derniers jours</option>
+          <option value="90">90 derniers jours</option>
+        </select>
+        <a href="/gallery" class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold transition">Galerie des assets →</a>
+      </div>
+    </header>
+
+    <!-- État du jeu -->
+    <section class="grid gap-4 lg:grid-cols-3">
+      <div class="bg-slate-900/75 border border-slate-800/80 rounded-2xl p-4 space-y-3">
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Où en est le jeu</h2>
+        <div>
+          <div class="text-[11px] text-slate-400">Dernière étape validée</div>
+          <div id="jalon-latest" class="text-base font-bold text-slate-100 leading-snug">--</div>
+          <details class="mt-1.5 text-xs">
+            <summary id="jalon-count" class="cursor-pointer text-indigo-300 hover:text-indigo-200"></summary>
+            <ol id="jalon-list" class="mt-2 space-y-1 text-slate-300 list-decimal list-inside"></ol>
+          </details>
+        </div>
+        <div>
+          <div class="text-[11px] text-slate-400 mb-1.5">Santé déclarée par l'agent <span class="text-slate-500">(STATE.md)</span></div>
+          <div id="health" class="flex flex-wrap gap-1.5"></div>
+        </div>
+        <div id="bugs" class="text-xs"></div>
+      </div>
+
+      <div class="bg-slate-900/75 border border-slate-800/80 rounded-2xl p-4 space-y-3">
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Avancement par rapport à la bible</h2>
+        <div id="progress" class="space-y-2.5"></div>
+        <div id="code-stats" class="pt-2 border-t border-slate-800 grid grid-cols-3 gap-2 text-center"></div>
+      </div>
+
+      <div class="bg-slate-900/75 border border-slate-800/80 rounded-2xl p-4 space-y-3">
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Santé vérifiée</h2>
+        <div id="smoke-card"></div>
+        <div id="git-card"></div>
+      </div>
+    </section>
+
+    <!-- Chronologie -->
+    <section class="space-y-3">
+      <div class="flex items-center gap-2">
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Sessions de travail</h2>
+        <span id="session-count" class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-slate-950 text-slate-400 border border-slate-800">0</span>
+      </div>
+      <div id="timeline" class="space-y-4"></div>
+      <div id="empty" class="hidden text-center text-slate-400 py-16 text-sm bg-slate-900/50 border border-slate-800 rounded-2xl"></div>
+    </section>
+  </div>
+
+<script>
+const CAT_STYLE = {
+  "Code": "bg-indigo-950/80 text-indigo-300 border-indigo-700/50",
+  "Scènes": "bg-violet-950/80 text-violet-300 border-violet-700/50",
+  "Shaders": "bg-fuchsia-950/80 text-fuchsia-300 border-fuchsia-700/50",
+  "Données": "bg-cyan-950/80 text-cyan-300 border-cyan-700/50",
+  "Assets 3D": "bg-emerald-950/80 text-emerald-300 border-emerald-700/50",
+  "Textures": "bg-teal-950/80 text-teal-300 border-teal-700/50",
+  "Audio": "bg-amber-950/80 text-amber-300 border-amber-700/50",
+  "Tests": "bg-lime-950/80 text-lime-300 border-lime-700/50",
+  "Outils": "bg-slate-800 text-slate-300 border-slate-600",
+  "Docs": "bg-sky-950/80 text-sky-300 border-sky-700/50",
+  "Config": "bg-slate-800 text-slate-300 border-slate-600",
+  "Autres": "bg-slate-800 text-slate-400 border-slate-700",
+};
+let lastStamp = "";
+let status = null;
+let sessions = [];
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmtInt = (n) => Number(n || 0).toLocaleString("fr-FR");
+const hhmm = (ts) => new Date(ts * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+
+function ago(ts) {
+  if (!ts) return "jamais";
+  const s = Date.now() / 1000 - ts;
+  if (s < 60) return "à l'instant";
+  if (s < 3600) return `il y a ${Math.floor(s / 60)} min`;
+  if (s < 86400) return `il y a ${Math.floor(s / 3600)} h`;
+  if (s < 86400 * 30) return `il y a ${Math.floor(s / 86400)} j`;
+  return new Date(ts * 1000).toLocaleDateString("fr-FR");
+}
+
+function duration(sec) {
+  if (sec < 60) return "moins d'une minute";
+  const h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60);
+  return h ? `${h} h ${String(m).padStart(2, "0")}` : `${m} min`;
+}
+
+function dayLabel(ts) {
+  const d = new Date(ts * 1000);
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const day = new Date(d); day.setHours(0, 0, 0, 0);
+  const diff = Math.round((today - day) / 86400000);
+  if (diff === 0) return "Aujourd'hui";
+  if (diff === 1) return "Hier";
+  return d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
+}
+
+// Rendu minimal du Markdown de STATE.md : listes, **gras**, *italique*, `code`.
+function mdLine(line) {
+  const indent = (line.match(/^\s*/)[0].length >= 2) ? "pl-4" : "";
+  let t = line.trim();
+  const bullet = /^[-*]\s+/.test(t);
+  t = t.replace(/^[-*]\s+/, "").replace(/^#+\s*/, "");
+  let h = esc(t)
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/(^|\s)\*([^*]+)\*/g, "$1<em>$2</em>");
+  return `<li class="${indent} ${bullet ? "" : "list-none"}">${h}</li>`;
+}
+
+async function load(force = false) {
+  try {
+    const stamp = JSON.stringify(await fetch("/api/journal/stamp").then((r) => r.json()));
+    if (!force && stamp === lastStamp) return;
+    lastStamp = stamp;
+    const days = document.getElementById("days").value;
+    [status, sessions] = await Promise.all([
+      fetch("/api/journal/status").then((r) => r.json()),
+      fetch(`/api/journal?days=${days}`).then((r) => r.json()).then((d) => d.sessions),
+    ]);
+    renderStatus();
+    renderTimeline();
+  } catch (e) {
+    document.getElementById("subtitle").textContent = "Mission Control injoignable, nouvelle tentative…";
+  }
+}
+
+function renderStatus() {
+  const s = status || {};
+  document.getElementById("subtitle").textContent = s.last_activity
+    ? `Dernière activité dans le jeu : ${ago(s.last_activity)}`
+    : "En attente des premières données de l'observer du PC GPU.";
+
+  document.getElementById("jalon-latest").textContent = s.jalon_latest || "--";
+  const items = s.jalon_items || [];
+  document.getElementById("jalon-count").textContent = items.length ? `${items.length} étapes validées au total ▾` : "";
+  document.getElementById("jalon-list").innerHTML = items.map((i) => `<li>${esc(i)}</li>`).join("");
+
+  document.getElementById("health").innerHTML = (s.health || []).map((h) =>
+    `<span class="text-[11px] px-2 py-0.5 rounded-md bg-slate-950 border border-slate-800 text-slate-300">${esc(h)}</span>`
+  ).join("") || `<span class="text-xs text-slate-500">--</span>`;
+
+  const bugs = s.bugs;
+  document.getElementById("bugs").innerHTML = bugs == null ? "" : bugs.length
+    ? `<div class="text-rose-300 font-semibold mb-1">${bugs.length} bug(s) ouvert(s)</div><ul class="space-y-1 text-slate-300">${bugs.map((b) => `<li>• ${esc(b)}</li>`).join("")}</ul>`
+    : `<span class="text-emerald-300">✓ Aucun bug ouvert déclaré</span>`;
+
+  document.getElementById("progress").innerHTML = (s.progress || []).map((p) => {
+    const pct = p.target ? Math.min(100, Math.round((p.done / p.target) * 100)) : null;
+    const full = pct === 100;
+    return `
+      <div>
+        <div class="flex justify-between text-xs mb-1">
+          <span class="text-slate-300">${esc(p.label)}</span>
+          <span class="font-mono ${full ? "text-emerald-300" : "text-slate-200"}">${p.done}${p.target ? " / " + p.target : ""}</span>
+        </div>
+        <div class="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+          <div class="h-full rounded-full ${full ? "bg-emerald-500" : "bg-indigo-500"}" style="width:${pct ?? 0}%"></div>
+        </div>
+      </div>`;
+  }).join("") || `<span class="text-xs text-slate-500">--</span>`;
+
+  const c = s.code || {};
+  document.getElementById("code-stats").innerHTML = [
+    [fmtInt(c.gd_files), "scripts GDScript"],
+    [fmtInt(c.gd_lines), "lignes de code"],
+    [fmtInt(c.test_suites), "suites de tests"],
+  ].map(([v, l]) => `<div><div class="font-mono font-bold text-slate-100">${v}</div><div class="text-[10px] text-slate-400">${l}</div></div>`).join("");
+
+  // Smoke test
+  const sm = s.smoke;
+  let smokeHtml;
+  if (s.smoke_running) {
+    smokeHtml = `<div class="p-3 rounded-xl border bg-indigo-950/40 border-indigo-700/50 text-sm text-indigo-200 flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-indigo-400 animate-pulse"></span>Smoke test en cours…</div>`;
+  } else if (sm) {
+    smokeHtml = `
+      <div class="p-3 rounded-xl border ${sm.ok ? "bg-emerald-950/30 border-emerald-700/50" : "bg-rose-950/40 border-rose-700/60"}">
+        <div class="flex items-center justify-between">
+          <span class="text-sm font-bold ${sm.ok ? "text-emerald-300" : "text-rose-300"}">${sm.ok ? "✓ Smoke test OK" : "✕ Smoke test en échec"}</span>
+          <span class="text-[11px] text-slate-400">${ago(sm.ts)} · ${sm.duration_s}s</span>
+        </div>
+        <div class="text-xs text-slate-300 mt-1">${sm.suites != null ? `${sm.suites} suites de tests · ` : ""}${sm.passed} vérifications OK${sm.failed ? ` · <span class="text-rose-300">${sm.failed} échec(s)</span>` : ""}</div>
+        ${sm.fails && sm.fails.length ? `<ul class="mt-2 text-[11px] text-rose-200 space-y-0.5">${sm.fails.map((f) => `<li>• ${esc(f)}</li>`).join("")}</ul>` : ""}
+      </div>`;
+  } else {
+    smokeHtml = `<div class="p-3 rounded-xl border bg-slate-950/60 border-slate-800 text-xs text-slate-400">Pas encore de smoke test.</div>`;
+  }
+  smokeHtml += `<p class="text-[11px] text-slate-500 mt-1.5">Relancé automatiquement ${s.smoke_quiet_s ? Math.round(s.smoke_quiet_s / 60) + " min" : "quelques minutes"} après la dernière modification de l'agent.</p>`;
+  document.getElementById("smoke-card").innerHTML = smokeHtml;
+
+  const repo = s.repo || {};
+  const lc = repo.last_commit || {};
+  const unc = repo.uncommitted || 0;
+  const commitAge = lc.ts ? (Date.now() / 1000 - lc.ts) / 86400 : 0;
+  document.getElementById("git-card").innerHTML = `
+    <div class="p-3 rounded-xl border bg-slate-950/60 border-slate-800 space-y-1.5 text-xs">
+      <div class="flex justify-between"><span class="text-slate-400">Branche</span><span class="font-mono text-slate-200">${esc(repo.branch || "--")}</span></div>
+      <div class="flex justify-between gap-3"><span class="text-slate-400 shrink-0">Dernier commit</span><span class="text-right text-slate-200 truncate" title="${esc(lc.subject)}">${lc.hash ? `<span class="font-mono text-indigo-300">${esc(lc.hash)}</span> · ` : ""}${ago(lc.ts)}</span></div>
+      <div class="flex justify-between"><span class="text-slate-400">Fichiers non commités</span><span class="font-mono ${unc ? "text-amber-300" : "text-emerald-300"}">${fmtInt(unc)}</span></div>
+    </div>
+    ${unc && commitAge > 1 ? `<p class="text-[11px] text-amber-300/90 mt-1.5">⚠ Ce travail n'est sauvegardé nulle part tant qu'il n'est pas commité dans Git.</p>` : ""}`;
+}
+
+function sessionHtml(s) {
+  const smoke = s.smoke
+    ? `<span class="text-[11px] px-2 py-0.5 rounded-full border ${s.smoke.ok ? "bg-emerald-950/80 text-emerald-300 border-emerald-700/60" : "bg-rose-950/80 text-rose-300 border-rose-700/60"}">${s.smoke.ok ? "✓ tests OK" : `✕ ${s.smoke.failed} test(s) KO`}</span>`
+    : "";
+  const commits = s.commits.map((c) =>
+    `<span class="text-[11px] px-2 py-0.5 rounded-full border bg-indigo-950/80 text-indigo-300 border-indigo-700/60 font-mono" title="${esc(c.subject)}">⎇ ${esc(c.hash)}</span>`
+  ).join("");
+  const cats = s.categories.map((c) =>
+    `<span class="text-[11px] px-2 py-0.5 rounded-md border ${CAT_STYLE[c.name] || CAT_STYLE.Autres}">${fmtInt(c.count)} ${esc(c.name)}</span>`
+  ).join("");
+
+  const maxAssets = 10;
+  const assets = s.assets.length ? `
+    <div class="flex flex-wrap gap-2">
+      ${s.assets.slice(0, maxAssets).map((a) => `
+        <a href="/gallery#asset=${encodeURIComponent(a.path)}" class="relative w-20 group" title="${esc(a.name)}">
+          <div class="studio w-20 h-20 rounded-lg border border-slate-800 group-hover:border-indigo-500/60 overflow-hidden transition">
+            ${a.render ? `<img src="${esc(a.render)}" loading="lazy" class="w-full h-full object-contain" alt="">` : `<div class="w-full h-full flex items-center justify-center text-[10px] text-slate-500">rendu…</div>`}
+          </div>
+          ${a.warnings.length ? `<span class="absolute top-1 right-1 w-2 h-2 rounded-full bg-amber-400" title="${esc(a.warnings.map((w) => w.message).join(" · "))}"></span>` : ""}
+          <div class="text-[10px] text-slate-400 truncate mt-0.5">${esc(a.name)}</div>
+        </a>`).join("")}
+      ${s.assets.length > maxAssets ? `<div class="w-20 h-20 rounded-lg border border-dashed border-slate-700 flex items-center justify-center text-xs text-slate-400">+${s.assets.length - maxAssets}</div>` : ""}
+    </div>` : "";
+
+  const noteLines = s.notes.flatMap((n) => n.added || []);
+  const notes = noteLines.length ? `
+    <div class="rounded-xl bg-slate-950/60 border border-slate-800 p-3">
+      <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">Compte rendu de l'agent</div>
+      <ul class="note text-xs text-slate-300 space-y-1 list-disc list-inside leading-relaxed">${noteLines.slice(0, 3).map(mdLine).join("")}</ul>
+      ${noteLines.length > 3 ? `
+        <details class="mt-1.5">
+          <summary class="cursor-pointer text-xs text-indigo-300 hover:text-indigo-200">Lire la suite (${noteLines.length - 3} lignes) ▾</summary>
+          <ul class="note mt-1.5 text-xs text-slate-300 space-y-1 list-disc list-inside leading-relaxed">${noteLines.slice(3).map(mdLine).join("")}</ul>
+        </details>` : ""}
+    </div>` : "";
+
+  const byCat = {};
+  s.files.forEach((f) => (byCat[f.category] = byCat[f.category] || []).push(f));
+  const statusBadge = { A: ["Nouveau", "text-emerald-300"], M: ["Modifié", "text-sky-300"], D: ["Supprimé", "text-rose-300"] };
+  const files = s.files.length ? `
+    <details>
+      <summary class="cursor-pointer text-xs text-slate-400 hover:text-slate-200">Voir les ${fmtInt(s.files.length)} fichiers touchés ▾</summary>
+      <div class="mt-2 space-y-2 max-h-96 overflow-y-auto pr-1">
+        ${Object.entries(byCat).map(([cat, list]) => `
+          <div>
+            <div class="text-[11px] font-semibold text-slate-400 mb-1">${esc(cat)} (${list.length})</div>
+            <ul class="space-y-0.5">
+              ${list.map((f) => {
+                const [label, cls] = statusBadge[f.status] || statusBadge.M;
+                const diff = f.adds != null || f.dels != null
+                  ? `<span class="text-emerald-400">+${f.adds ?? 0}</span> <span class="text-rose-400">−${f.dels ?? 0}</span>` : "";
+                return `<li class="flex items-center gap-2 text-[11px] font-mono">
+                  <span class="w-16 shrink-0 ${cls}">${label}</span>
+                  <span class="truncate text-slate-300 flex-1" title="${esc(f.path)}">${esc(f.path)}</span>
+                  ${f.saves > 1 ? `<span class="text-slate-500">×${f.saves}</span>` : ""}
+                  <span class="shrink-0">${diff}</span>
+                </li>`;
+              }).join("")}
+            </ul>
+          </div>`).join("")}
+      </div>
+    </details>` : "";
+
+  const smokeFail = s.smoke && !s.smoke.ok && s.smoke.tail ? `
+    <details class="rounded-xl bg-rose-950/30 border border-rose-800/60 p-3">
+      <summary class="cursor-pointer text-xs text-rose-300">Détail de l'échec du smoke test ▾</summary>
+      <pre class="mt-2 text-[11px] text-rose-100/90 whitespace-pre-wrap font-mono max-h-80 overflow-y-auto">${esc(s.smoke.tail)}</pre>
+    </details>` : "";
+
+  return `
+    <article class="bg-slate-900/75 border border-slate-800/80 rounded-2xl p-4 space-y-3 shadow-lg shadow-black/30">
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <span class="font-mono text-slate-200">${hhmm(s.start)}${s.end - s.start >= 60 ? " → " + hhmm(s.end) : ""}</span>
+        <span class="text-slate-500">· ${duration(s.duration_s)}</span>
+        <span class="flex-1"></span>
+        ${commits}${smoke}
+      </div>
+      <h3 class="text-base font-semibold text-slate-100 leading-snug">${esc(s.title)}</h3>
+      ${cats ? `<div class="flex flex-wrap gap-1.5">${cats}</div>` : ""}
+      ${assets}
+      ${notes}
+      ${s.commits.length ? `<ul class="text-xs text-slate-300 space-y-0.5">${s.commits.map((c) => `<li><span class="font-mono text-indigo-300">${esc(c.hash)}</span> ${esc(c.subject)} <span class="text-slate-500">· ${fmtInt(c.files)} fichiers</span></li>`).join("")}</ul>` : ""}
+      ${smokeFail}
+      ${files}
+    </article>`;
+}
+
+function renderTimeline() {
+  document.getElementById("session-count").textContent = sessions.length;
+  let html = "";
+  let lastDay = "";
+  for (const s of sessions) {
+    const label = dayLabel(s.end);
+    if (label !== lastDay) {
+      html += `<div class="pt-2 text-sm font-semibold text-slate-300 first-letter:uppercase">${esc(label)}</div>`;
+      lastDay = label;
+    }
+    html += sessionHtml(s);
+  }
+  document.getElementById("timeline").innerHTML = html;
+  const empty = document.getElementById("empty");
+  empty.classList.toggle("hidden", sessions.length > 0);
+  empty.textContent = "Aucune activité sur cette période. Les sessions apparaissent dès que l'agent modifie le jeu.";
+}
+
+document.getElementById("days").addEventListener("change", () => load(true));
+load(true);
+setInterval(load, 15000);
+setInterval(() => status && renderStatus(), 60000);
+</script>
+</body>
+</html>

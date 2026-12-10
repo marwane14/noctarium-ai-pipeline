@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import sqlite3
@@ -12,9 +13,12 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from .gallery import router as gallery_router
+from .gallery import task_render_lookup
+from .journal import router as journal_router
 
 app = FastAPI(title="Noctarium Mission Control")
 app.include_router(gallery_router)
+app.include_router(journal_router)
 
 DB_PATH = Path("data/mission_control.db")
 DB_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -42,6 +46,9 @@ TASK_TYPE_SKIPPED: Dict[str, List[str]] = {
 }
 
 ONLINE_TIMEOUT_SECONDS = 60
+# Une tâche "running" sans aucune nouvelle depuis ce délai est considérée comme interrompue
+# (ComfyUI arrêté, génération abandonnée, observer redémarré...).
+STALE_TASK_MINUTES = max(5, int(os.getenv("STALE_TASK_MINUTES", "30")))
 agent_state: Dict[str, Any] = {
     "last_seen": 0.0,
     "worker_name": "PC GPU (ROCm)",
@@ -81,7 +88,8 @@ def init_db():
                 source_key TEXT DEFAULT '',
                 steps_json TEXT DEFAULT '{}',
                 created_at REAL NOT NULL,
-                finished_at REAL
+                finished_at REAL,
+                updated_at REAL
             )
         """)
         existing_cols = {
@@ -98,6 +106,7 @@ def init_db():
             "review_feedback": "TEXT DEFAULT ''",
             "revision": "INTEGER DEFAULT 1",
             "source_key": "TEXT DEFAULT ''",
+            "updated_at": "REAL",
         }
         for col, col_def in migrations.items():
             if col not in existing_cols:
@@ -105,6 +114,66 @@ def init_db():
 
 
 init_db()
+
+
+def touch_task(conn, task_id: int) -> None:
+    conn.execute("UPDATE tasks SET updated_at = ? WHERE id = ?", (time.time(), task_id))
+
+
+def reap_stale_tasks() -> int:
+    """Passe en erreur les tâches restées "running" sans aucune activité."""
+    now = time.time()
+    cutoff = now - STALE_TASK_MINUTES * 60
+    reaped = 0
+    with get_db() as conn:
+        rows = conn.execute(
+            """SELECT id, steps_json, created_at, updated_at FROM tasks
+               WHERE status = 'running' AND COALESCE(updated_at, created_at) < ?""",
+            (cutoff,),
+        ).fetchall()
+        for r in rows:
+            last = r["updated_at"] or r["created_at"]
+            steps = json.loads(r["steps_json"] or "{}")
+            for name, info in steps.items():
+                if info.get("status") == "running":
+                    start = info.get("start", last)
+                    steps[name] = {
+                        **info,
+                        "status": "error",
+                        "duration": round(max(0.0, last - start), 1),
+                        "note": "Interrompu",
+                    }
+            idle_min = int((now - last) / 60)
+            conn.execute(
+                """UPDATE tasks SET status = 'error', steps_json = ?, finished_at = ?,
+                       summary = CASE WHEN summary = '' THEN ? ELSE summary END
+                   WHERE id = ?""",
+                (
+                    json.dumps(steps),
+                    last,
+                    f"Interrompu : aucune nouvelle depuis {idle_min} min "
+                    "(génération abandonnée ou ComfyUI arrêté).",
+                    r["id"],
+                ),
+            )
+            reaped += 1
+    return reaped
+
+
+async def _reaper_loop():
+    while True:
+        try:
+            if reap_stale_tasks():
+                await notify_clients()
+        except Exception:
+            pass
+        await asyncio.sleep(60)
+
+
+@app.on_event("startup")
+async def _start_background_jobs():
+    reap_stale_tasks()
+    asyncio.create_task(_reaper_loop())
 
 
 class ConnectionManager:
@@ -140,6 +209,14 @@ def serialize_task(row: sqlite3.Row) -> dict:
 def get_full_state():
     with get_db() as conn:
         rows = conn.execute("SELECT * FROM tasks ORDER BY id DESC").fetchall()
+    tasks = [serialize_task(r) for r in rows]
+    try:
+        lookup = task_render_lookup()
+    except Exception:
+        lookup = None
+    if lookup:
+        for t in tasks:
+            t["render_url"] = lookup(t.get("meta", {}).get("file", ""), t.get("source_key", ""))
     now = time.time()
     last_seen = agent_state["last_seen"]
     online = last_seen > 0 and (now - last_seen) < ONLINE_TIMEOUT_SECONDS
@@ -148,7 +225,7 @@ def get_full_state():
         "server_time": now,
         "pipeline_steps": PIPELINE_STEPS,
         "agent": {**agent_state, "online": online},
-        "tasks": [serialize_task(r) for r in rows],
+        "tasks": tasks,
     }
 
 
@@ -311,6 +388,7 @@ async def create_task(task: TaskCreate):
             ),
         )
         task_id = cur.lastrowid
+        touch_task(conn, task_id)
     agent_state["last_seen"] = now
     if status == "running":
         agent_state["status"] = "busy"
@@ -327,6 +405,7 @@ async def set_plan(task_id: int, data: PlanUpdate):
         )
         if cur.rowcount == 0:
             raise HTTPException(404, "Task not found")
+        touch_task(conn, task_id)
     agent_state["last_seen"] = time.time()
     await notify_clients()
     return {"ok": True}
@@ -377,6 +456,7 @@ async def update_step(task_id: int, data: StepUpdate):
                WHERE id = ?""",
             (json.dumps(steps), data.headless_status or "", data.headless_log or "", task_id),
         )
+        touch_task(conn, task_id)
     agent_state["last_seen"] = now
     await notify_clients()
     return {"ok": True, "steps": steps}
@@ -396,6 +476,7 @@ async def upload_image(task_id: int, file: UploadFile = File(...)):
         dest.write_bytes(await file.read())
         image_url = f"/assets/task_{task_id}_r{rev}{ext}"
         conn.execute("UPDATE tasks SET image_url = ? WHERE id = ?", (image_url, task_id))
+        touch_task(conn, task_id)
     agent_state["last_seen"] = time.time()
     await notify_clients()
     return {"ok": True, "image_url": image_url}
@@ -418,6 +499,7 @@ async def upload_asset(task_id: int, file: UploadFile = File(...)):
             "UPDATE tasks SET glb_url = ?, glb_size_bytes = ? WHERE id = ?",
             (glb_url, len(content), task_id),
         )
+        touch_task(conn, task_id)
     agent_state["last_seen"] = time.time()
     await notify_clients()
     return {"ok": True, "glb_url": glb_url, "size_bytes": len(content)}
@@ -459,6 +541,7 @@ async def finish_task(task_id: int, data: FinishUpdate):
                 task_id,
             ),
         )
+        touch_task(conn, task_id)
     agent_state["last_seen"] = now
     agent_state["status"] = "idle"
     await notify_clients()
